@@ -75,16 +75,25 @@ public:
     bool setFocusAbsolute(int value);
     int getFocusAbsolute();
 
+    struct MeetSe2GestureSettings {
+        bool autoFraming;
+        uint8_t framingMode;
+        bool zoomEnabled;
+        uint16_t zoomRatio;
+    };
+
     struct MeetSe2Controls {
         std::optional<bool> hdr;
         std::optional<bool> autoFraming;
         std::optional<MeetSe2FramingMode> framingMode;
         std::optional<int> portraitRotation;
+        std::optional<MeetSe2GestureSettings> gestures;
     };
 
     MeetSe2Controls getMeetSe2Controls() const;
     int setMeetSe2HDR(bool enabled) const;
     int setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) const;
+    int setMeetSe2AutoFramingGesture(bool enabled) const;
 
 private:
     bool m_configured = false;

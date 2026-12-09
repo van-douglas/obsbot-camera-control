@@ -72,6 +72,7 @@ private:
     QCheckBox *m_trackingCheckBox;
     QWidget *m_meetSe2FramingRow;
     QComboBox *m_meetSe2FramingCombo;
+    QCheckBox *m_meetSe2FramingGestureCheckBox;
     QComboBox *m_modeCombo;
     QComboBox *m_humanSubModeCombo;
     QCheckBox *m_autoZoomCheckBox;

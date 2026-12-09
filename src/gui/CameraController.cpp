@@ -235,6 +235,8 @@ void CameraController::connectV4l2(const std::string &devicePath)
     m_currentState.hdrEnabled = controls.hdr.value_or(false);
     m_currentState.autoFramingEnabled = controls.autoFraming.value_or(false);
     m_currentState.meetSe2FramingMode = controls.framingMode.value_or(m_config.getSettings().meetSe2FramingMode);
+    m_currentState.meetSe2AutoFramingGesture =
+        controls.gestures ? std::optional<bool>(controls.gestures->autoFraming) : std::nullopt;
     m_currentState.meetSe2PortraitRotation = controls.portraitRotation.value_or(0);
     refreshV4l2ControlRanges();
     updateV4l2ExposureState();
@@ -287,6 +289,14 @@ void CameraController::updateV4l2State()
                 m_currentState.autoFramingEnabled = *controls.autoFraming;
             if (controls.framingMode)
                 m_currentState.meetSe2FramingMode = *controls.framingMode;
+        }
+        if (controls.gestures) {
+            const bool enabled = controls.gestures->autoFraming;
+            if (m_currentState.meetSe2AutoFramingGesture == enabled) {
+                m_meetSe2GestureSettle = QDeadlineTimer();
+            } else if (m_meetSe2GestureSettle.hasExpired()) {
+                m_currentState.meetSe2AutoFramingGesture = enabled;
+            }
         }
     }
 
@@ -354,6 +364,8 @@ void CameraController::disconnectFromCamera()
             m_v4l2HdrSupported = false;
             m_v4l2AutoFramingSupported = false;
             m_v4l2AutoFramingSettle = QDeadlineTimer();
+            m_currentState.meetSe2AutoFramingGesture.reset();
+            m_meetSe2GestureSettle = QDeadlineTimer();
         } else {
             m_device.reset();
         }
@@ -481,6 +493,22 @@ bool CameraController::setMeetSe2FramingMode(MeetSe2FramingMode mode)
     auto settings = m_config.getSettings();
     settings.meetSe2FramingMode = mode;
     m_config.setSettings(settings);
+    return true;
+}
+
+bool CameraController::setMeetSe2AutoFramingGesture(bool enabled)
+{
+    if (!hasMeetSe2AutoFramingGesture() ||
+        !executeCommand(tr("Set Auto-Framing Gesture"), [this, enabled]() {
+            return m_v4l2.setMeetSe2AutoFramingGesture(enabled);
+        })) {
+        return false;
+    }
+
+    m_meetSe2GestureSettle.setRemainingTime(2000);
+    m_currentState.meetSe2AutoFramingGesture = enabled;
+    m_cachedState.meetSe2AutoFramingGesture = enabled;
+    emit stateChanged(m_currentState);
     return true;
 }
 

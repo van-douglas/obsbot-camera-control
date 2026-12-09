@@ -37,6 +37,7 @@ public:
         // Tracking
         bool autoFramingEnabled;
         MeetSe2FramingMode meetSe2FramingMode = MeetSe2FramingMode::UpperBody;
+        std::optional<bool> meetSe2AutoFramingGesture;
         int meetSe2PortraitRotation = 0;
         int aiMode;
         int aiSubMode;
@@ -91,7 +92,11 @@ public:
     bool isV4l2Only() const { return m_v4l2Only; }
     bool hasV4l2HDR() const { return m_connected && m_v4l2Only && m_v4l2HdrSupported; }
     bool hasV4l2AutoFraming() const { return m_connected && m_v4l2Only && m_v4l2AutoFramingSupported; }
+    bool hasMeetSe2AutoFramingGesture() const {
+        return hasV4l2AutoFraming() && m_currentState.meetSe2AutoFramingGesture.has_value();
+    }
     bool isV4l2AutoFramingSettling() const { return !m_v4l2AutoFramingSettle.hasExpired(); }
+    bool isMeetSe2AutoFramingGestureSettling() const { return !m_meetSe2GestureSettle.hasExpired(); }
     void reapplyV4l2AutoFraming();
     CameraInfo getCameraInfo() const { return m_cameraInfo; }
     void connectToCamera();
@@ -111,6 +116,7 @@ public:
     // Tracking controls
     bool enableAutoFraming(bool enabled);
     bool setMeetSe2FramingMode(MeetSe2FramingMode mode);
+    bool setMeetSe2AutoFramingGesture(bool enabled);
     bool setAiMode(int mode, int subMode);
     bool setAutoZoom(bool enabled);
     bool setTrackSpeed(int speedMode);
@@ -180,6 +186,7 @@ private:
     bool m_v4l2HdrSupported = false;
     bool m_v4l2AutoFramingSupported = false;
     QDeadlineTimer m_v4l2AutoFramingSettle;
+    QDeadlineTimer m_meetSe2GestureSettle;
     struct PortraitRotationRead {
         quint64 revision;
         std::optional<int> degrees;

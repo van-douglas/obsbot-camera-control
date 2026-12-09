@@ -53,6 +53,18 @@ V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
         controls.autoFraming = false;
     else if (status[0x11] == 0 || status[0x11] == 1 || status[0x11] == 3)
         controls.autoFraming = status[0x11] != 0;
+
+    // The status packs the gesture toggles, framing mode and zoom ratio in LE16.
+    const uint16_t gestureSettings = status[0x26] | (status[0x27] << 8);
+    const auto zoomRatio = static_cast<uint16_t>(gestureSettings >> 4);
+    if (zoomRatio >= 100 && zoomRatio <= 400) {
+        controls.gestures = V4l2Backend::MeetSe2GestureSettings{
+            (gestureSettings & 0x01) != 0,
+            static_cast<uint8_t>((gestureSettings >> 1) & 0x03),
+            (gestureSettings & 0x08) != 0,
+            zoomRatio
+        };
+    }
     return controls;
 }
 
@@ -206,6 +218,34 @@ int V4l2Backend::setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) c
         }
     }
     const int result = queryMeetSe2Extension(fd, UVC_SET_CUR, command) ? 0 : -errno;
+    ::close(fd);
+    return result;
+}
+
+int V4l2Backend::setMeetSe2AutoFramingGesture(bool enabled) const
+{
+    if (meetSe2UsbAddress(m_devicePath).empty())
+        return -ENODEV;
+
+    const int fd = openDevice();
+    if (fd < 0)
+        return -errno;
+
+    const auto current = readMeetSe2Controls(fd).gestures;
+    int result = 0;
+    if (!current) {
+        result = -EIO;
+    } else if (current->autoFraming != enabled) {
+        // Opcode 0x20 replaces all five gesture setting bytes in one write.
+        MeetSe2ExtensionPayload command{
+            0x20, 0x05, static_cast<uint8_t>(enabled),
+            current->framingMode, static_cast<uint8_t>(current->zoomEnabled),
+            static_cast<uint8_t>(current->zoomRatio & 0xff),
+            static_cast<uint8_t>(current->zoomRatio >> 8)
+        };
+        if (!queryMeetSe2Extension(fd, UVC_SET_CUR, command))
+            result = -errno;
+    }
     ::close(fd);
     return result;
 }
