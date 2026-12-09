@@ -168,13 +168,27 @@ Sharpness settings 0, 50 and 100 read back in Auto and Manual Exposure. With foc
 
 The GUI exposes both controls under **Camera Image → Image Controls** using the range and step reported by V4L2. Gain is editable in Manual Exposure. The optional `v4l2_gain` preference is reapplied alongside the shutter when entering Manual. Sharpness uses the optional `v4l2_sharpness` preference and remains editable in Auto, Aperture Priority and Manual. A 1080p60 GUI test saved gain 16 and sharpness 0, then reloaded the profile with Auto active and verified that selecting Manual restored gain 16 and the saved 7.5 ms shutter. The test also opened an older profile without either key and restored the camera's starting settings after testing.
 
+### Backlight compensation
+
+V4L2 control `0x0098091c` advertises values 0–18 in steps of 1, with a default of 9. At 1080p60 the camera accepted and read back all tested values in Auto, Aperture Priority and Manual Exposure. The following measurements compare fixed dark and bright parts of the scene on an 8-bit luminance scale with HDR off.
+
+| Exposure mode | Dark region at 0 → 9 → 18 | Bright region at 0 → 9 → 18 |
+|---|---|---|
+| Auto | 16.0 → 81.8 → 108.7 | 41.7 → 136.5 → 166.5 |
+| Aperture Priority | 9.0 → 73.4 → 107.5 | 25.4 → 125.9 → 164.8 |
+| Manual at 10 ms and gain 16 | 155.9 → 155.9 → 155.6 | 210.3 → 210.3 → 210.4 |
+
+Returning to 0 dimmed both regions in Auto and Aperture Priority. With HDR enabled, repeating 0 → 18 → 0 also changed both regions in Auto. The Manual test at 5 ms and gain 16 varied by less than one luminance level. These tests measured exposure changes across the frame.
+
+The GUI exposes **Backlight compensation** under **Camera Image → Image Controls** in Auto and Aperture Priority. Its optional `v4l2_backlight_compensation` preference is applied when entering either mode. A live 1080p60 GUI test verified the endpoints and exposure-mode changes, set compensation to 0 in Auto, saved the profile in Manual, and confirmed that selecting Auto after restart reapplied 0. The tests restored the starting compensation and exposure settings.
+
 ## Linux porting candidates
 
 These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
 
 | Feature | What is available today | What to test next |
 |---|---|---|
-| Basic image settings | The app exposes exposure mode, shutter, gain, sharpness, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. | Test hue, backlight compensation and red/blue balance in live preview. |
+| Basic image settings | The app exposes exposure mode, shutter, gain, sharpness, backlight compensation, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. | Test hue and red/blue balance in live preview. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
 | Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |

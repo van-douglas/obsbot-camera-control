@@ -71,6 +71,7 @@ public:
         std::optional<int> v4l2PowerLineFrequency;
         std::optional<int> v4l2Gain;
         std::optional<int> v4l2Sharpness;
+        std::optional<int> v4l2BacklightCompensation;
 
         // Audio
         bool audioAutoGain;   // Enable auto gain control for microphones

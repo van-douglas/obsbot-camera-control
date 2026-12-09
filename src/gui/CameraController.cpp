@@ -274,6 +274,12 @@ void CameraController::refreshV4l2ControlRanges()
                                              V4L2_EXPOSURE_MANUAL) != m_v4l2ExposureModes.end();
     m_v4l2GainRange = hasManualExposure ? writableRange(m_v4l2.queryRange(V4L2_CID_GAIN)) : ParamRange{};
     m_v4l2SharpnessRange = writableRange(m_v4l2.queryRange(V4L2_CID_SHARPNESS));
+    m_v4l2BacklightCompensationRange = writableRange(m_v4l2.queryRange(V4L2_CID_BACKLIGHT_COMPENSATION));
+    if (std::none_of(m_v4l2ExposureModes.begin(), m_v4l2ExposureModes.end(), [this](int mode) {
+        return canSetBacklightCompensation(mode);
+    })) {
+        m_v4l2BacklightCompensationRange = {};
+    }
 
     m_supportedWhiteBalanceTypes.clear();
     m_supportedWhiteBalanceTypes.push_back(static_cast<int>(Device::DevWhiteBalanceAuto));
@@ -365,12 +371,14 @@ void CameraController::updateV4l2ImageState()
             m_currentState.gain = clampToControlStep(*savedGain, m_v4l2GainRange);
     }
     readValue(V4L2_CID_SHARPNESS, m_v4l2SharpnessRange, m_currentState.sharpness);
+    readValue(V4L2_CID_BACKLIGHT_COMPENSATION, m_v4l2BacklightCompensationRange, m_currentState.backlightCompensation);
 
     m_cachedState.exposureMode = m_currentState.exposureMode;
     m_cachedState.shutterTime = m_currentState.shutterTime;
     m_cachedState.powerLineFrequency = m_currentState.powerLineFrequency;
     m_cachedState.gain = m_currentState.gain;
     m_cachedState.sharpness = m_currentState.sharpness;
+    m_cachedState.backlightCompensation = m_currentState.backlightCompensation;
 }
 
 void CameraController::disconnectFromCamera()
@@ -880,6 +888,12 @@ bool CameraController::canSetGain(int exposureMode) const
     return m_v4l2Only && m_v4l2GainRange.valid && exposureMode == V4L2_EXPOSURE_MANUAL;
 }
 
+bool CameraController::canSetBacklightCompensation(int exposureMode) const
+{
+    return m_v4l2Only && m_v4l2BacklightCompensationRange.valid &&
+           (exposureMode == V4L2_EXPOSURE_AUTO || exposureMode == V4L2_EXPOSURE_APERTURE_PRIORITY);
+}
+
 bool CameraController::setExposureMode(int mode)
 {
     if (!m_connected || !m_v4l2Only ||
@@ -897,7 +911,7 @@ bool CameraController::setExposureMode(int mode)
     auto settings = m_config.getSettings();
     settings.v4l2ExposureMode = m_currentState.exposureMode;
     m_config.setSettings(settings);
-    restoreV4l2ManualExposureSettings(settings);
+    restoreV4l2ExposureDependentSettings(settings);
 
     emit stateChanged(m_currentState);
     return true;
@@ -987,12 +1001,35 @@ bool CameraController::setSharpness(int sharpness)
     return true;
 }
 
-void CameraController::restoreV4l2ManualExposureSettings(const Config::CameraSettings &settings)
+bool CameraController::setBacklightCompensation(int compensation)
+{
+    if (!m_connected || !canSetBacklightCompensation(m_currentState.exposureMode))
+        return false;
+
+    const int value = clampToControlStep(compensation, m_v4l2BacklightCompensationRange);
+    if (m_currentState.backlightCompensation != value && !executeCommand(tr("Set backlight compensation"), [this, value] {
+        return m_v4l2.setControl(V4L2_CID_BACKLIGHT_COMPENSATION, value) ? 0 : -EIO;
+    })) {
+        return false;
+    }
+
+    m_currentState.backlightCompensation = value;
+    updateV4l2ImageState();
+    auto settings = m_config.getSettings();
+    settings.v4l2BacklightCompensation = m_currentState.backlightCompensation;
+    m_config.setSettings(settings);
+    emit stateChanged(m_currentState);
+    return true;
+}
+
+void CameraController::restoreV4l2ExposureDependentSettings(const Config::CameraSettings &settings)
 {
     if (settings.v4l2ShutterTime && canSetShutterTime(m_currentState.exposureMode))
         setShutterTime(*settings.v4l2ShutterTime);
     if (settings.v4l2Gain && canSetGain(m_currentState.exposureMode))
         setGain(*settings.v4l2Gain);
+    if (settings.v4l2BacklightCompensation && canSetBacklightCompensation(m_currentState.exposureMode))
+        setBacklightCompensation(*settings.v4l2BacklightCompensation);
 }
 
 void CameraController::restoreV4l2ImageSettings()
@@ -1004,7 +1041,7 @@ void CameraController::restoreV4l2ImageSettings()
     if (settings.v4l2ExposureMode)
         setExposureMode(*settings.v4l2ExposureMode);
     else
-        restoreV4l2ManualExposureSettings(settings);
+        restoreV4l2ExposureDependentSettings(settings);
     if (settings.v4l2PowerLineFrequency)
         setPowerLineFrequency(*settings.v4l2PowerLineFrequency);
     if (settings.v4l2Sharpness)
@@ -1444,11 +1481,13 @@ void CameraController::resetControlRanges()
     m_v4l2ShutterRange = {};
     m_v4l2GainRange = {};
     m_v4l2SharpnessRange = {};
+    m_v4l2BacklightCompensationRange = {};
     m_currentState.exposureMode = -1;
     m_currentState.shutterTime = -1;
     m_currentState.powerLineFrequency = -1;
     m_currentState.gain = -1;
     m_currentState.sharpness = -1;
+    m_currentState.backlightCompensation = -1;
     m_whiteBalanceFallbackActive = false;
     m_fallbackWhiteBalanceMode = static_cast<int>(Device::DevWhiteBalanceAuto);
 }

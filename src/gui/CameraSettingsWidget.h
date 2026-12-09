@@ -155,6 +155,7 @@ private:
     QComboBox *m_exposureModeCombo;
     QDoubleSpinBox *m_shutterTimeSpinBox;
     QSpinBox *m_gainSpinBox;
+    QSpinBox *m_backlightCompensationSpinBox;
     QComboBox *m_powerLineFrequencyCombo;
     QSpinBox *m_sharpnessSpinBox;
 

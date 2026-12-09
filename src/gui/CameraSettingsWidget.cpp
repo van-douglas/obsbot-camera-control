@@ -81,6 +81,9 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     m_gainSpinBox = new QSpinBox(m_v4l2ImageControls);
     m_gainSpinBox->setKeyboardTracking(false);
     m_gainSpinBox->setToolTip(tr("Adjust sensor gain in Manual Exposure."));
+    m_backlightCompensationSpinBox = new QSpinBox(m_v4l2ImageControls);
+    m_backlightCompensationSpinBox->setKeyboardTracking(false);
+    m_backlightCompensationSpinBox->setToolTip(tr("Increase exposure for a subject lit from behind in Auto or Aperture Priority."));
     m_powerLineFrequencyCombo = new QComboBox(m_v4l2ImageControls);
     m_powerLineFrequencyCombo->setToolTip(tr("Match the local power frequency to reduce flicker under artificial lighting."));
     m_sharpnessSpinBox = new QSpinBox(m_v4l2ImageControls);
@@ -89,6 +92,7 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     m_v4l2ImageLayout->addRow(tr("Exposure"), m_exposureModeCombo);
     m_v4l2ImageLayout->addRow(tr("Shutter"), m_shutterTimeSpinBox);
     m_v4l2ImageLayout->addRow(tr("Gain"), m_gainSpinBox);
+    m_v4l2ImageLayout->addRow(tr("Backlight compensation"), m_backlightCompensationSpinBox);
     m_v4l2ImageLayout->addRow(tr("Anti-flicker"), m_powerLineFrequencyCombo);
     m_v4l2ImageLayout->addRow(tr("Sharpness"), m_sharpnessSpinBox);
     imageLayout->addWidget(m_v4l2ImageControls);
@@ -104,6 +108,10 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     });
     connect(m_gainSpinBox, &QSpinBox::valueChanged, this, [this](int gain) {
         if (!m_controller->setGain(gain))
+            updateV4l2ImageControls(m_controller->getCurrentState());
+    });
+    connect(m_backlightCompensationSpinBox, &QSpinBox::valueChanged, this, [this](int compensation) {
+        if (!m_controller->setBacklightCompensation(compensation))
             updateV4l2ImageControls(m_controller->getCurrentState());
     });
     connect(m_powerLineFrequencyCombo, &QComboBox::activated, this, [this](int index) {
@@ -519,9 +527,12 @@ void CameraSettingsWidget::refreshV4l2ImageControls()
     };
     const auto gainRange = m_controller->getV4l2GainRange();
     const auto sharpnessRange = m_controller->getV4l2SharpnessRange();
+    const auto backlightRange = m_controller->getV4l2BacklightCompensationRange();
     setupSpinBox(m_gainSpinBox, gainRange);
     setupSpinBox(m_sharpnessSpinBox, sharpnessRange);
+    setupSpinBox(m_backlightCompensationSpinBox, backlightRange);
     m_gainSpinBox->setEnabled(false);
+    m_backlightCompensationSpinBox->setEnabled(false);
 
     const auto showField = [this](QWidget *field, bool visible) {
         field->setVisible(visible);
@@ -530,10 +541,11 @@ void CameraSettingsWidget::refreshV4l2ImageControls()
     showField(m_exposureModeCombo, m_exposureModeCombo->count() > 0);
     showField(m_shutterTimeSpinBox, hasShutter);
     showField(m_gainSpinBox, gainRange.valid);
+    showField(m_backlightCompensationSpinBox, backlightRange.valid);
     showField(m_powerLineFrequencyCombo, m_powerLineFrequencyCombo->count() > 0);
     showField(m_sharpnessSpinBox, sharpnessRange.valid);
     m_v4l2ImageControls->setVisible(m_exposureModeCombo->count() > 0 || hasShutter || gainRange.valid ||
-                                   m_powerLineFrequencyCombo->count() > 0 || sharpnessRange.valid);
+                                   m_powerLineFrequencyCombo->count() > 0 || sharpnessRange.valid || backlightRange.valid);
 }
 
 void CameraSettingsWidget::updateV4l2ImageControls(const CameraController::CameraState &state)
@@ -557,8 +569,10 @@ void CameraSettingsWidget::updateV4l2ImageControls(const CameraController::Camer
         }
     };
     m_gainSpinBox->setEnabled(m_controller->canSetGain(state.exposureMode));
+    m_backlightCompensationSpinBox->setEnabled(m_controller->canSetBacklightCompensation(state.exposureMode));
     updateSpinBox(m_gainSpinBox, state.gain);
     updateSpinBox(m_sharpnessSpinBox, state.sharpness);
+    updateSpinBox(m_backlightCompensationSpinBox, state.backlightCompensation);
 }
 
 void CameraSettingsWidget::setV4l2Mode(bool v4l2Only, bool hdrSupported)
