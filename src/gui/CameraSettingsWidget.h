@@ -150,6 +150,9 @@ private:
     QComboBox *m_whiteBalanceComboBox;
     QSlider *m_whiteBalanceKelvinSlider;
     QLabel *m_whiteBalanceKelvinLabel;
+    QWidget *m_whiteBalanceChannelControls;
+    QSpinBox *m_redBalanceSpinBox;
+    QSpinBox *m_blueBalanceSpinBox;
     QWidget *m_v4l2ImageControls;
     QFormLayout *m_v4l2ImageLayout;
     QComboBox *m_exposureModeCombo;

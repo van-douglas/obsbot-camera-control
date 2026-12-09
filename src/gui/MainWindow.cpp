@@ -1028,9 +1028,9 @@ void MainWindow::onTogglePreview(bool enabled)
         m_previewWidget->enablePreview(true);
 
         if (m_controller->isV4l2Only()) {
-            QTimer::singleShot(1500, this, [this]() {
-                auto state = m_controller->getCurrentState();
-                m_controller->setWhiteBalanceManual(state.whiteBalanceKelvin);
+            QTimer::singleShot(1500, this, [this, devicePath]() {
+                if (m_previewWidget->isPreviewEnabled() && m_controller->getVideoDevicePath() == devicePath)
+                    m_controller->reapplyV4l2WhiteBalance();
             });
         }
 

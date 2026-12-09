@@ -55,6 +55,12 @@ public:
     bool setWhiteBalanceTemperature(int kelvin);
     int getWhiteBalanceTemperature();
     ControlRange getWhiteBalanceTemperatureRange();
+    struct WhiteBalanceChannels {
+        int red;
+        int blue;
+    };
+    std::optional<WhiteBalanceChannels> getWhiteBalanceChannels() const;
+    bool setWhiteBalanceChannels(WhiteBalanceChannels channels) const;
 
     bool setPanAbsolute(int value);
     int getPanAbsolute();
@@ -111,6 +117,7 @@ private:
     bool m_configured = false;
     std::string m_devicePath;
     int openDevice() const;
+    bool queryWhiteBalanceChannels(unsigned long request, WhiteBalanceChannels &channels) const;
 };
 
 #endif // V4L2BACKEND_H

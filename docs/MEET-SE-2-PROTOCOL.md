@@ -188,13 +188,30 @@ V4L2 control `0x00980903` advertises 0–100 in steps of 1, with a default of 50
 
 The GUI exposes **Hue** under **Camera Image → Image Controls** and stores it as the optional `v4l2_hue` preference. The control uses the runtime bounds and step. The configuration parser preserves signed values for drivers with signed ranges. A live 1080p60 GUI test verified both endpoints, saved Hue 0, and confirmed the camera read back 0 after restart. The test restored the starting Hue and exposure settings.
 
+### Manual red and blue white balance
+
+The Meet SE 2 exposes red and blue balance through `V4L2_CID_RED_BALANCE` and `V4L2_CID_BLUE_BALANCE`, each with a range of 0–2048, a step of 1 and a default of 1024. With Auto White Balance enabled, V4L2 reported both controls inactive and rejected writes. With Auto off, independently raising red or blue by 300 visibly changed the corresponding channel relative to green in a direct 1080p60 capture.
+
+The three white-balance commands address Processing Unit 3 on interface 0. Each uses `SET_CUR` with `bmRequestType=0x21`, `bRequest=0x01` and `wIndex=0x0300`.
+
+| Control | `wValue` | Payload |
+|---|---|---|
+| Temperature | `0x0a00` | LE16 Kelvin, for example `c0 12` for 4800 K |
+| Auto White Balance | `0x0b00` | `00` manual or `01` automatic |
+| Red and blue balance | `0x0c00` | LE16 blue then LE16 red. For blue 1348 and red 1385, send `44 05 69 05`. |
+
+Temperature and component readbacks retain their respective numbers when the other control is written. An optical test alternating the same Kelvin value and the same red/blue pair showed that each write selects its corresponding adjustment, even when its numeric value has already been stored. A single `VIDIOC_S_EXT_CTRLS` request with both component IDs produced one four-byte USB write. The app uses that transaction to apply both channels together. [Linux V4L2 extended control API](https://docs.kernel.org/userspace-api/media/v4l/vidioc-g-ext-ctrls.html)
+
+The GUI adds **Manual (Red/Blue)** to **Camera Image → White Balance** for V4L2 cameras with both writable controls. The optional `v4l2_red_balance` and `v4l2_blue_balance` preferences retain the pair separately from `white_balance_kelvin`. The selected mode is saved as `white_balance=manual_channels`.
+
+A live 1080p60 GUI test switched from Auto to Red/Blue, edited both channels, and switched to Kelvin and back. Reopening the preview kept the selected mode. Restarting the app restored the saved red/blue pair, and switching to Kelvin restored the separate 6200 K test preference. The test returned the camera to its original 4800 K setting and channel values afterward.
+
 ## Linux porting candidates
 
 These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
 
 | Feature | What is available today | What to test next |
 |---|---|---|
-| Basic image settings | The app exposes exposure mode, shutter, gain, sharpness, backlight compensation, hue, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. | Test red/blue balance in live preview. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
 | Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |

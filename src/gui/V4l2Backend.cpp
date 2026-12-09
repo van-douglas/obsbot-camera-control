@@ -365,6 +365,44 @@ bool V4l2Backend::setWhiteBalanceTemperature(int kelvin) { return setControl(V4L
 int V4l2Backend::getWhiteBalanceTemperature() { return getControl(V4L2_CID_WHITE_BALANCE_TEMPERATURE); }
 V4l2Backend::ControlRange V4l2Backend::getWhiteBalanceTemperatureRange() { return queryRange(V4L2_CID_WHITE_BALANCE_TEMPERATURE); }
 
+bool V4l2Backend::queryWhiteBalanceChannels(unsigned long request, WhiteBalanceChannels &channels) const
+{
+    const int fd = openDevice();
+    if (fd < 0)
+        return false;
+
+    // Red and blue share one UVC component control. Submit both fields together.
+    std::array<v4l2_ext_control, 2> values{};
+    values[0].id = V4L2_CID_RED_BALANCE;
+    values[0].value = channels.red;
+    values[1].id = V4L2_CID_BLUE_BALANCE;
+    values[1].value = channels.blue;
+
+    v4l2_ext_controls controls{};
+    controls.which = V4L2_CTRL_WHICH_CUR_VAL;
+    controls.count = values.size();
+    controls.controls = values.data();
+    const bool ok = ioctl(fd, request, &controls) == 0;
+    ::close(fd);
+
+    if (ok)
+        channels = {values[0].value, values[1].value};
+    return ok;
+}
+
+std::optional<V4l2Backend::WhiteBalanceChannels> V4l2Backend::getWhiteBalanceChannels() const
+{
+    WhiteBalanceChannels channels{};
+    if (!queryWhiteBalanceChannels(VIDIOC_G_EXT_CTRLS, channels))
+        return std::nullopt;
+    return channels;
+}
+
+bool V4l2Backend::setWhiteBalanceChannels(WhiteBalanceChannels channels) const
+{
+    return queryWhiteBalanceChannels(VIDIOC_S_EXT_CTRLS, channels);
+}
+
 bool V4l2Backend::setPanAbsolute(int value) { return setControl(V4L2_CID_PAN_ABSOLUTE, value); }
 int V4l2Backend::getPanAbsolute() { return getControl(V4L2_CID_PAN_ABSOLUTE); }
 V4l2Backend::ControlRange V4l2Backend::getPanRange() { return queryRange(V4L2_CID_PAN_ABSOLUTE); }

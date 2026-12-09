@@ -265,6 +265,10 @@ void applyConfigToCamera(shared_ptr<Device> dev, const Config::CameraSettings &s
         cout << "    Failed (code: " << ret << ")" << endl;
     }
 
+    if (settings.whiteBalance == Config::kManualWhiteBalanceChannels) {
+        cout << "  Manual red/blue white balance is available in the V4L2 GUI." << endl;
+        return;
+    }
     const char* wbNames[] = {"Auto", "Daylight", "Fluorescent", "Tungsten", "Flash", "Fine", "Cloudy", "Shade"};
     cout << "  Setting White Balance: " << wbNames[settings.whiteBalance] << endl;
     Device::DevWhiteBalanceType wbType = static_cast<Device::DevWhiteBalanceType>(settings.whiteBalance);

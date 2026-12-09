@@ -45,6 +45,8 @@ void Config::setDefaults()
     m_settings.saturation = 128;
     m_settings.whiteBalance = 0;      // Auto
     m_settings.whiteBalanceKelvin = 5000;
+    m_settings.v4l2RedBalance.reset();
+    m_settings.v4l2BlueBalance.reset();
     m_settings.focus = -1;            // Auto focus
     m_settings.v4l2ExposureMode.reset();
     m_settings.v4l2ShutterTime.reset();
@@ -198,6 +200,8 @@ bool Config::load(std::vector<ValidationError> &errors)
         "virtual_camera_device",
         "virtual_camera_resolution",
         "white_balance_kelvin",
+        "v4l2_red_balance",
+        "v4l2_blue_balance",
         "focus",
         "v4l2_exposure_mode",
         "v4l2_shutter_time",
@@ -536,8 +540,10 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
             m_settings.whiteBalance = 11;
         } else if (value == "manual" || value == "255") {
             m_settings.whiteBalance = 255;
+        } else if (value == "manual_channels") {
+            m_settings.whiteBalance = kManualWhiteBalanceChannels;
         } else {
-            addError(InvalidValue, "white_balance must be auto/daylight/fluorescent/tungsten/flash/fine/cloudy/shade/manual or numeric");
+            addError(InvalidValue, "white_balance must be auto/daylight/fluorescent/tungsten/flash/fine/cloudy/shade/manual/manual_channels or numeric");
             return false;
         }
     } else if (key == "white_balance_kelvin") {
@@ -572,7 +578,8 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
         }
     } else if (key == "v4l2_exposure_mode" || key == "v4l2_shutter_time" ||
                key == "v4l2_power_line_frequency" || key == "v4l2_gain" ||
-               key == "v4l2_sharpness" || key == "v4l2_backlight_compensation" || key == "v4l2_hue") {
+               key == "v4l2_sharpness" || key == "v4l2_backlight_compensation" || key == "v4l2_hue" ||
+               key == "v4l2_red_balance" || key == "v4l2_blue_balance") {
         try {
             size_t consumed = 0;
             const int number = std::stoi(value, &consumed);
@@ -594,8 +601,12 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
                 m_settings.v4l2Sharpness = number;
             else if (key == "v4l2_backlight_compensation")
                 m_settings.v4l2BacklightCompensation = number;
-            else
+            else if (key == "v4l2_hue")
                 m_settings.v4l2Hue = number;
+            else if (key == "v4l2_red_balance")
+                m_settings.v4l2RedBalance = number;
+            else
+                m_settings.v4l2BlueBalance = number;
         } catch (...) {
             addError(InvalidValue, key + " must be an integer");
             return false;
@@ -849,7 +860,7 @@ bool Config::save()
     file << "# Saturation (0-255, default 128)\n";
     file << "saturation=" << m_settings.saturation << "\n\n";
 
-    file << "# White Balance (auto/daylight/fluorescent/tungsten/flash/fine/cloudy/shade)\n";
+    file << "# White Balance (auto/daylight/fluorescent/tungsten/flash/fine/cloudy/shade/manual/manual_channels)\n";
     std::string wbStr;
     switch (m_settings.whiteBalance) {
         case 0: wbStr = "auto"; break;
@@ -861,11 +872,17 @@ bool Config::save()
         case 10: wbStr = "cloudy"; break;
         case 11: wbStr = "shade"; break;
         case 255: wbStr = "manual"; break;
+        case kManualWhiteBalanceChannels: wbStr = "manual_channels"; break;
         default: wbStr = "auto";
     }
     file << "white_balance=" << wbStr << "\n";
     file << "# Manual white balance temperature (Kelvin, only used when white_balance=manual)\n";
-    file << "white_balance_kelvin=" << m_settings.whiteBalanceKelvin << "\n\n";
+    file << "white_balance_kelvin=" << m_settings.whiteBalanceKelvin << "\n";
+    if (m_settings.v4l2RedBalance)
+        file << "v4l2_red_balance=" << *m_settings.v4l2RedBalance << "\n";
+    if (m_settings.v4l2BlueBalance)
+        file << "v4l2_blue_balance=" << *m_settings.v4l2BlueBalance << "\n";
+    file << "\n";
 
     file << "# Manual focus position (0-100, -1 = auto)\n";
     file << "focus=" << m_settings.focus << "\n\n";

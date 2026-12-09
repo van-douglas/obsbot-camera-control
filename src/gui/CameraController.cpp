@@ -267,6 +267,8 @@ void CameraController::refreshV4l2ControlRanges()
     m_contrastRange = convert(m_v4l2.getContrastRange());
     m_saturationRange = convert(m_v4l2.getSaturationRange());
     m_whiteBalanceKelvinRange = convert(m_v4l2.getWhiteBalanceTemperatureRange());
+    m_v4l2RedBalanceRange = writableRange(m_v4l2.queryRange(V4L2_CID_RED_BALANCE));
+    m_v4l2BlueBalanceRange = writableRange(m_v4l2.queryRange(V4L2_CID_BLUE_BALANCE));
     m_v4l2ExposureModes = m_v4l2.queryMenuValues(V4L2_CID_EXPOSURE_AUTO);
     m_v4l2PowerLineFrequencies = m_v4l2.queryMenuValues(V4L2_CID_POWER_LINE_FREQUENCY);
     const auto shutterRange = writableRange(m_v4l2.queryRange(V4L2_CID_EXPOSURE_ABSOLUTE));
@@ -320,11 +322,20 @@ void CameraController::updateV4l2State()
     m_currentState.contrast = m_v4l2.getContrast();
     m_currentState.saturation = m_v4l2.getSaturation();
 
-    bool autoWb = m_v4l2.getWhiteBalanceAuto();
-    m_currentState.whiteBalance = autoWb
-        ? static_cast<int>(Device::DevWhiteBalanceAuto)
-        : static_cast<int>(Device::DevWhiteBalanceManual);
-    m_currentState.whiteBalanceKelvin = m_v4l2.getWhiteBalanceTemperature();
+    const auto autoWhiteBalance = m_v4l2.getControlValue(V4L2_CID_AUTO_WHITE_BALANCE);
+    if (autoWhiteBalance == 1)
+        m_currentState.whiteBalance = static_cast<int>(Device::DevWhiteBalanceAuto);
+    else if (autoWhiteBalance == 0 && m_currentState.whiteBalance != Config::kManualWhiteBalanceChannels)
+        m_currentState.whiteBalance = static_cast<int>(Device::DevWhiteBalanceManual);
+    if (autoWhiteBalance == 0 && m_currentState.whiteBalance != Config::kManualWhiteBalanceChannels) {
+        const int kelvin = m_v4l2.getWhiteBalanceTemperature();
+        if (kelvin > 0)
+            m_currentState.whiteBalanceKelvin = kelvin;
+    }
+    if (m_currentState.whiteBalance == Config::kManualWhiteBalanceChannels) {
+        if (const auto channels = m_v4l2.getWhiteBalanceChannels())
+            m_currentState.whiteBalanceChannels = channels;
+    }
     updateV4l2ImageState();
 
     auto zoomRange = m_v4l2.getZoomRange();
@@ -1083,30 +1094,36 @@ bool CameraController::setWhiteBalance(int mode)
 {
     if (!m_connected) return false;
 
+    if (mode == Config::kManualWhiteBalanceChannels) {
+        const auto settings = m_config.getSettings();
+        if (!hasV4l2WhiteBalanceChannels())
+            return setWhiteBalanceManual(settings.whiteBalanceKelvin);
+
+        const auto current = m_v4l2.getWhiteBalanceChannels();
+        if (!current && (!settings.v4l2RedBalance || !settings.v4l2BlueBalance)) {
+            emit commandFailed(tr("Read red and blue balance"), -EIO);
+            return false;
+        }
+        const auto initial = current.value_or(V4l2Backend::WhiteBalanceChannels{});
+        return setWhiteBalanceChannels({
+            settings.v4l2RedBalance.value_or(initial.red),
+            settings.v4l2BlueBalance.value_or(initial.blue)
+        });
+    }
+
     if (m_v4l2Only) {
         if (mode == static_cast<int>(Device::DevWhiteBalanceAuto)) {
-            m_v4l2.setWhiteBalanceAuto(true);
-            m_currentState.whiteBalance = mode;
-            emit stateChanged(m_currentState);
+            if (!executeCommand(tr("Set Auto White Balance"), [this]() {
+                return m_v4l2.setWhiteBalanceAuto(true) ? 0 : -EIO;
+            })) {
+                return false;
+            }
+            rememberV4l2WhiteBalance(mode);
             return true;
         }
-        if (mode == static_cast<int>(Device::DevWhiteBalanceManual)) {
-            m_v4l2.setWhiteBalanceAuto(false);
-            m_v4l2.setWhiteBalanceTemperature(m_currentState.whiteBalanceKelvin);
-            m_currentState.whiteBalance = mode;
-            emit stateChanged(m_currentState);
-            return true;
-        }
-        int kelvin = whiteBalancePresetToKelvin(mode);
-        if (kelvin > 0) {
-            m_v4l2.setWhiteBalanceAuto(false);
-            m_v4l2.setWhiteBalanceTemperature(kelvin);
-            m_currentState.whiteBalance = mode;
-            m_currentState.whiteBalanceKelvin = kelvin;
-            emit stateChanged(m_currentState);
-            return true;
-        }
-        return false;
+        const int kelvin = mode == static_cast<int>(Device::DevWhiteBalanceManual)
+            ? m_config.getSettings().whiteBalanceKelvin : whiteBalancePresetToKelvin(mode);
+        return kelvin > 0 && setV4l2WhiteBalanceKelvin(kelvin, mode);
     }
 
     m_lastRequestedWhiteBalance = mode;
@@ -1172,22 +1189,92 @@ bool CameraController::setWhiteBalanceManual(int kelvin)
 {
     if (!m_connected) return false;
 
-    if (m_v4l2Only) {
-        int clamped = clampToRange(kelvin, m_whiteBalanceKelvinRange, 2000, 10000);
-        m_v4l2.setWhiteBalanceAuto(false);
-        bool success = m_v4l2.setWhiteBalanceTemperature(clamped);
-        if (success) {
-            m_currentState.whiteBalance = static_cast<int>(Device::DevWhiteBalanceManual);
-            m_currentState.whiteBalanceKelvin = clamped;
-            emit stateChanged(m_currentState);
-        }
-        return success;
-    }
+    if (m_v4l2Only)
+        return setV4l2WhiteBalanceKelvin(kelvin, static_cast<int>(Device::DevWhiteBalanceManual));
 
     m_lastRequestedWhiteBalance = static_cast<int>(Device::DevWhiteBalanceManual);
     m_whiteBalanceFallbackActive = false;
     m_fallbackWhiteBalanceMode = static_cast<int>(Device::DevWhiteBalanceManual);
     return applyManualWhiteBalance(kelvin, static_cast<int>(Device::DevWhiteBalanceManual));
+}
+
+bool CameraController::writeV4l2ManualWhiteBalance(const QString &description, const std::function<bool()> &write)
+{
+    return executeCommand(description, [this, &write]() {
+        const bool wasAuto = m_v4l2.getWhiteBalanceAuto();
+        if (wasAuto && !m_v4l2.setWhiteBalanceAuto(false))
+            return -EIO;
+        if (write())
+            return 0;
+        if (wasAuto)
+            m_v4l2.setWhiteBalanceAuto(true);
+        return -EIO;
+    });
+}
+
+bool CameraController::setV4l2WhiteBalanceKelvin(int kelvin, int mode)
+{
+    const int clamped = clampToRange(kelvin, m_whiteBalanceKelvinRange, 2000, 10000);
+    if (!writeV4l2ManualWhiteBalance(tr("Set White Balance Temperature"), [this, clamped]() {
+        return m_v4l2.setWhiteBalanceTemperature(clamped);
+    })) {
+        return false;
+    }
+
+    m_currentState.whiteBalanceKelvin = clamped;
+    rememberV4l2WhiteBalance(mode);
+    return true;
+}
+
+bool CameraController::setWhiteBalanceChannels(V4l2Backend::WhiteBalanceChannels channels)
+{
+    if (!m_connected || !hasV4l2WhiteBalanceChannels())
+        return false;
+
+    channels.red = clampToControlStep(channels.red, m_v4l2RedBalanceRange);
+    channels.blue = clampToControlStep(channels.blue, m_v4l2BlueBalanceRange);
+    if (!writeV4l2ManualWhiteBalance(tr("Set Red and Blue Balance"), [this, channels]() {
+        return m_v4l2.setWhiteBalanceChannels(channels);
+    })) {
+        return false;
+    }
+
+    m_currentState.whiteBalanceChannels = m_v4l2.getWhiteBalanceChannels().value_or(channels);
+    rememberV4l2WhiteBalance(Config::kManualWhiteBalanceChannels);
+    return true;
+}
+
+void CameraController::rememberV4l2WhiteBalance(int mode)
+{
+    auto settings = m_config.getSettings();
+    settings.whiteBalance = mode;
+    if (mode != static_cast<int>(Device::DevWhiteBalanceAuto) && mode != Config::kManualWhiteBalanceChannels)
+        settings.whiteBalanceKelvin = m_currentState.whiteBalanceKelvin;
+    else if (settings.whiteBalanceKelvin > 0)
+        m_currentState.whiteBalanceKelvin = settings.whiteBalanceKelvin;
+
+    m_currentState.whiteBalance = mode;
+    m_cachedState.whiteBalance = mode;
+    m_cachedState.whiteBalanceKelvin = m_currentState.whiteBalanceKelvin;
+    m_cachedState.whiteBalanceChannels = m_currentState.whiteBalanceChannels;
+
+    if (mode == Config::kManualWhiteBalanceChannels && m_currentState.whiteBalanceChannels) {
+        settings.v4l2RedBalance = m_currentState.whiteBalanceChannels->red;
+        settings.v4l2BlueBalance = m_currentState.whiteBalanceChannels->blue;
+    }
+    m_config.setSettings(settings);
+    emit stateChanged(m_currentState);
+}
+
+void CameraController::reapplyV4l2WhiteBalance()
+{
+    if (!m_connected || !m_v4l2Only)
+        return;
+    const auto settings = m_config.getSettings();
+    if (settings.whiteBalance == static_cast<int>(Device::DevWhiteBalanceManual))
+        setWhiteBalanceManual(settings.whiteBalanceKelvin);
+    else
+        setWhiteBalance(settings.whiteBalance);
 }
 
 bool CameraController::executeCommand(const QString &description, std::function<int32_t()> command)
@@ -1386,7 +1473,9 @@ void CameraController::applyCurrentStateToCamera(const CameraState &uiState)
     setBrightness(uiState.brightness);
     setContrast(uiState.contrast);
     setSaturation(uiState.saturation);
-    if (uiState.whiteBalance == static_cast<int>(Device::DevWhiteBalanceManual)) {
+    if (m_v4l2Only) {
+        reapplyV4l2WhiteBalance();
+    } else if (uiState.whiteBalance == static_cast<int>(Device::DevWhiteBalanceManual)) {
         setWhiteBalanceManual(uiState.whiteBalanceKelvin);
     } else {
         setWhiteBalance(uiState.whiteBalance);
@@ -1424,7 +1513,9 @@ void CameraController::saveCurrentStateToConfig()
     settings.saturationAuto = m_currentState.saturationAuto;
     settings.saturation = m_currentState.saturation;
     settings.whiteBalance = m_currentState.whiteBalance;
-    settings.whiteBalanceKelvin = m_currentState.whiteBalanceKelvin;
+    if (!m_v4l2Only || (settings.whiteBalance != static_cast<int>(Device::DevWhiteBalanceAuto) &&
+                       settings.whiteBalance != Config::kManualWhiteBalanceChannels))
+        settings.whiteBalanceKelvin = m_currentState.whiteBalanceKelvin;
     settings.focus = m_currentState.autoFocusEnabled ? -1 : m_currentState.manualFocusValue;
 
     m_config.setSettings(settings);
@@ -1506,6 +1597,9 @@ void CameraController::resetControlRanges()
     m_contrastRange = {};
     m_saturationRange = {};
     m_whiteBalanceKelvinRange = {};
+    m_v4l2RedBalanceRange = {};
+    m_v4l2BlueBalanceRange = {};
+    m_currentState.whiteBalanceChannels.reset();
     m_supportedWhiteBalanceTypes.clear();
     m_v4l2ExposureModes.clear();
     m_v4l2PowerLineFrequencies.clear();

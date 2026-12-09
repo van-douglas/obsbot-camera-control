@@ -209,6 +209,28 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     wbKelvinLayout->addWidget(m_whiteBalanceKelvinLabel);
     imageLayout->addLayout(wbKelvinLayout);
 
+    m_whiteBalanceChannelControls = new QWidget(imageGroupBox);
+    auto *channelLayout = new QFormLayout(m_whiteBalanceChannelControls);
+    channelLayout->setContentsMargins(20, 0, 0, 0);
+    m_redBalanceSpinBox = new QSpinBox(m_whiteBalanceChannelControls);
+    m_blueBalanceSpinBox = new QSpinBox(m_whiteBalanceChannelControls);
+    m_redBalanceSpinBox->setKeyboardTracking(false);
+    m_blueBalanceSpinBox->setKeyboardTracking(false);
+    channelLayout->addRow(tr("Red balance"), m_redBalanceSpinBox);
+    channelLayout->addRow(tr("Blue balance"), m_blueBalanceSpinBox);
+    imageLayout->addWidget(m_whiteBalanceChannelControls);
+    m_whiteBalanceChannelControls->hide();
+
+    const auto setChannels = [this]() {
+        const V4l2Backend::WhiteBalanceChannels channels{
+            m_redBalanceSpinBox->value(), m_blueBalanceSpinBox->value()
+        };
+        if (!m_controller->setWhiteBalanceChannels(channels))
+            updateFromState(m_controller->getCurrentState());
+    };
+    connect(m_redBalanceSpinBox, &QSpinBox::valueChanged, this, setChannels);
+    connect(m_blueBalanceSpinBox, &QSpinBox::valueChanged, this, setChannels);
+
     layout->addWidget(imageGroupBox);
     layout->addStretch();
 }
@@ -336,10 +358,13 @@ void CameraSettingsWidget::onWhiteBalanceChanged(int index)
     updateWhiteBalanceControls(mode);
 
     m_userInitiated = true;
-    if (mode == static_cast<int>(Device::DevWhiteBalanceManual)) {
-        m_controller->setWhiteBalanceManual(m_whiteBalanceKelvinSlider->value());
-    } else {
-        m_controller->setWhiteBalance(mode);
+    const bool applied = mode == static_cast<int>(Device::DevWhiteBalanceManual) && !m_controller->isV4l2Only()
+        ? m_controller->setWhiteBalanceManual(m_whiteBalanceKelvinSlider->value())
+        : m_controller->setWhiteBalance(mode);
+    if (!applied) {
+        m_userInitiated = false;
+        setWhiteBalance(m_controller->getCurrentState().whiteBalance);
+        return;
     }
     m_commandTimer->start(1000);
 }
@@ -427,6 +452,15 @@ void CameraSettingsWidget::updateFromState(const CameraController::CameraState &
 
     updateWhiteBalanceControls(state.whiteBalance);
 
+    if (state.whiteBalanceChannels) {
+        const QSignalBlocker redBlocker(m_redBalanceSpinBox);
+        const QSignalBlocker blueBlocker(m_blueBalanceSpinBox);
+        if (m_redBalanceSpinBox->value() != state.whiteBalanceChannels->red)
+            m_redBalanceSpinBox->setValue(state.whiteBalanceChannels->red);
+        if (m_blueBalanceSpinBox->value() != state.whiteBalanceChannels->blue)
+            m_blueBalanceSpinBox->setValue(state.whiteBalanceChannels->blue);
+    }
+
     if (!m_userInitiated && !commandInFlight && !isSettling) {
         int clampedKelvin = std::clamp(state.whiteBalanceKelvin,
             m_whiteBalanceKelvinSlider->minimum(), m_whiteBalanceKelvinSlider->maximum());
@@ -492,8 +526,13 @@ void CameraSettingsWidget::updateWhiteBalanceControls(int mode)
     const bool manualSelected = (mode == static_cast<int>(Device::DevWhiteBalanceManual));
     const bool rangeAvailable = m_controller->getWhiteBalanceKelvinRange().valid;
     const bool enableManual = manualSelected && rangeAvailable;
+    const bool channelsSelected = mode == Config::kManualWhiteBalanceChannels &&
+                                  m_controller->hasV4l2WhiteBalanceChannels();
+    m_whiteBalanceKelvinSlider->setVisible(!channelsSelected);
+    m_whiteBalanceKelvinLabel->setVisible(!channelsSelected);
     m_whiteBalanceKelvinSlider->setEnabled(enableManual);
     m_whiteBalanceKelvinLabel->setEnabled(enableManual);
+    m_whiteBalanceChannelControls->setVisible(channelsSelected);
 }
 
 void CameraSettingsWidget::refreshV4l2ImageControls()
@@ -541,6 +580,20 @@ void CameraSettingsWidget::refreshV4l2ImageControls()
     setupSpinBox(m_sharpnessSpinBox, sharpnessRange);
     setupSpinBox(m_backlightCompensationSpinBox, backlightRange);
     setupSpinBox(m_hueSpinBox, hueRange);
+    const bool hasChannels = m_controller->hasV4l2WhiteBalanceChannels();
+    {
+        const QSignalBlocker blocker(m_whiteBalanceComboBox);
+        const int index = m_whiteBalanceComboBox->findData(Config::kManualWhiteBalanceChannels);
+        if (hasChannels && index < 0)
+            m_whiteBalanceComboBox->addItem(tr("Manual (Red/Blue)"), Config::kManualWhiteBalanceChannels);
+        else if (!hasChannels && index >= 0)
+            m_whiteBalanceComboBox->removeItem(index);
+    }
+    if (hasChannels) {
+        setupSpinBox(m_redBalanceSpinBox, m_controller->getV4l2RedBalanceRange());
+        setupSpinBox(m_blueBalanceSpinBox, m_controller->getV4l2BlueBalanceRange());
+    }
+    updateWhiteBalanceControls(getWhiteBalance());
     m_gainSpinBox->setEnabled(false);
     m_backlightCompensationSpinBox->setEnabled(false);
 

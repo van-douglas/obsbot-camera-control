@@ -18,6 +18,8 @@
 class Config
 {
 public:
+    static constexpr int kManualWhiteBalanceChannels = 256;
+
     enum ValidationResult {
         Valid,
         MissingProperty,
@@ -65,6 +67,8 @@ public:
         int saturation;       // Typically 0-255 or similar range
         int whiteBalance;     // 0=Auto, 1=Daylight, 2=Fluorescent, etc.
         int whiteBalanceKelvin; // Manual Kelvin value (when whiteBalance==255)
+        std::optional<int> v4l2RedBalance;
+        std::optional<int> v4l2BlueBalance;
         int focus;            // Manual focus position (0-100, -1 = auto)
         std::optional<int> v4l2ExposureMode;
         std::optional<int> v4l2ShutterTime; // 100 microsecond units
