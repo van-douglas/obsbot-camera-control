@@ -66,6 +66,9 @@ public:
         int saturation;      // 0-255
         int whiteBalance;    // 0=Auto, 1=Daylight, etc.
         int whiteBalanceKelvin; // Manual Kelvin value when white balance is manual
+        int exposureMode = -1;
+        int shutterTime = -1; // 100 microsecond units
+        int powerLineFrequency = -1;
 
         // Status
         int zoomRatio;
@@ -136,6 +139,10 @@ public:
     bool setSaturation(int value);  // 0-255
     bool setWhiteBalance(int mode); // 0=Auto, 1=Daylight, etc.
     bool setWhiteBalanceManual(int kelvin);
+    bool setExposureMode(int mode);
+    bool setShutterTime(int time);
+    bool setPowerLineFrequency(int frequency);
+    bool canSetShutterTime(int exposureMode) const;
 
     // Configuration
     bool loadConfig(std::vector<Config::ValidationError> &errors);
@@ -154,6 +161,9 @@ public:
     ParamRange getSaturationRange() const { return m_saturationRange; }
     ParamRange getWhiteBalanceKelvinRange() const { return m_whiteBalanceKelvinRange; }
     const std::vector<int>& getSupportedWhiteBalanceTypes() const { return m_supportedWhiteBalanceTypes; }
+    const std::vector<int>& getV4l2ExposureModes() const { return m_v4l2ExposureModes; }
+    const std::vector<int>& getV4l2PowerLineFrequencies() const { return m_v4l2PowerLineFrequencies; }
+    ParamRange getV4l2ShutterRange() const { return m_v4l2ShutterRange; }
 
 signals:
     void cameraConnected(const CameraInfo &info);
@@ -193,6 +203,9 @@ private:
     ParamRange m_saturationRange;
     ParamRange m_whiteBalanceKelvinRange;
     std::vector<int> m_supportedWhiteBalanceTypes;
+    std::vector<int> m_v4l2ExposureModes;
+    std::vector<int> m_v4l2PowerLineFrequencies;
+    ParamRange m_v4l2ShutterRange;
     int m_lastRequestedWhiteBalance;
     bool m_whiteBalanceFallbackActive;
     int m_fallbackWhiteBalanceMode;
@@ -204,6 +217,8 @@ private:
     void tryV4l2Fallback();
     void connectV4l2(const std::string &devicePath);
     void refreshV4l2ControlRanges();
+    void updateV4l2ExposureState();
+    void restoreV4l2ExposureSettings();
     void updateV4l2State();
 
     // Helper

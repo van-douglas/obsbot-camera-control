@@ -162,6 +162,8 @@ In **Face Tracking**, use **Enable Auto-Framing** and choose **Group**, **Upper 
 
 The app rotates Meet SE 2 preview and snapshot images upright when the camera is turned to either portrait side. Use **Lock rotation** next to the preview status to keep the current image orientation, including in a popped-out preview.
 
+In **Camera Image → Image Controls**, switch **Exposure** to **Manual** to adjust **Shutter** in milliseconds. Use **Anti-flicker** to match the lighting’s power frequency. The app shows the modes and frequencies the Linux driver advertises.
+
 The Arch package installs a camera-specific udev rule for the active desktop user. For a local build, install the rule if the app reports that it needs USB access, then reconnect the camera.
 
 ```bash

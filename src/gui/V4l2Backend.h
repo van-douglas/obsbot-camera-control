@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 #include <linux/videodev2.h>
 #include "MeetSe2FramingMode.h"
 
@@ -16,6 +17,7 @@ public:
         int step = 1;
         int defaultValue = 0;
         bool valid = false;
+        bool writable = false;
     };
 
     V4l2Backend();
@@ -33,6 +35,7 @@ public:
     int getControl(uint32_t id);
     bool setControl(uint32_t id, int value);
     ControlRange queryRange(uint32_t id);
+    std::vector<int> queryMenuValues(uint32_t id);
 
     bool setBrightness(int value);
     int getBrightness();

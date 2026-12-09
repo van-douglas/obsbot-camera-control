@@ -265,9 +265,33 @@ V4l2Backend::ControlRange V4l2Backend::queryRange(uint32_t id)
         range.step = qctrl.step == 0 ? 1 : qctrl.step;
         range.defaultValue = qctrl.default_value;
         range.valid = true;
+        range.writable = (qctrl.flags & (V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_READ_ONLY)) == 0;
     }
     ::close(fd);
     return range;
+}
+
+std::vector<int> V4l2Backend::queryMenuValues(uint32_t id)
+{
+    std::vector<int> values;
+    const int fd = openDevice();
+    if (fd < 0)
+        return values;
+
+    v4l2_queryctrl control{};
+    control.id = id;
+    if (ioctl(fd, VIDIOC_QUERYCTRL, &control) == 0 && control.type == V4L2_CTRL_TYPE_MENU &&
+        control.minimum >= 0 && (control.flags & (V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_READ_ONLY)) == 0) {
+        for (int64_t index = control.minimum; index <= control.maximum; ++index) {
+            v4l2_querymenu item{};
+            item.id = id;
+            item.index = static_cast<uint32_t>(index);
+            if (ioctl(fd, VIDIOC_QUERYMENU, &item) == 0)
+                values.push_back(static_cast<int>(index));
+        }
+    }
+    ::close(fd);
+    return values;
 }
 
 bool V4l2Backend::setBrightness(int value) { return setControl(V4L2_CID_BRIGHTNESS, value); }

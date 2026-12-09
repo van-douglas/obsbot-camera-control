@@ -1106,6 +1106,7 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
     bool v4l2Mode = m_controller->isV4l2Only();
     m_trackingWidget->setV4l2Mode(v4l2Mode, m_controller->hasV4l2AutoFraming());
     m_settingsWidget->setV4l2Mode(v4l2Mode, m_controller->hasV4l2HDR());
+    m_settingsWidget->refreshV4l2ExposureControls();
     m_previewWidget->setRotationLockAvailable(m_controller->hasV4l2AutoFraming());
     if (m_controller->hasV4l2AutoFraming() && m_previewWidget->isPreviewEnabled())
         m_meetSe2OrientationTimer.start();
@@ -1148,6 +1149,7 @@ void MainWindow::onCameraDisconnected()
     m_meetSe2FramingNeedsRestore = false;
     m_meetSe2OrientationTimer.stop();
     m_previewWidget->setRotationLockAvailable(false);
+    m_settingsWidget->refreshV4l2ExposureControls();
     updateMeetSe2ControlAvailability();
     m_isCameraSwitch = false;
     m_deviceInfoLabel->setText("❌ Camera Disconnected");

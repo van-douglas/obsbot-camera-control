@@ -126,13 +126,17 @@ The following values came from `v4l2-ctl --list-ctrls-menus` on the Meet SE 2. Q
 
 The driver marked manual focus, color balance and exposure time inactive when their automatic modes were enabled. [Existing V4L2 controls in the app](../src/gui/V4l2Backend.cpp)
 
+For exposure and anti-flicker, the app enumerates the actual V4L2 menu entries with `VIDIOC_QUERYMENU`. The Meet SE 2 advertised Auto, Manual and Aperture Priority for exposure, and Disabled, 50 Hz and 60 Hz for anti-flicker. In a live 1080p60 test, switching to Manual made exposure time writable, and 2.5, 10.0 and 25.0 ms requests read back as 25, 100 and 250 in V4L2’s 100 µs units. Both anti-flicker frequencies read back in Auto and Manual. The app saves a manual shutter preference separately so auto-exposure readings cannot overwrite it. [Linux exposure controls](https://www.kernel.org/doc/html/v4.19/media/uapi/v4l/extended-controls.html)
+
+A GUI test restored saved exposure settings at startup, switched Auto → Manual while retaining the manual shutter value, and changed shutter from 7.5 to 6.0 ms and anti-flicker from 50 to 60 Hz during direct 1080p100 preview. The camera reported both values after returning to 1080p60, and the test profile saved and reloaded them.
+
 ## Linux porting candidates
 
 These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
 
 | Feature | What is available today | What to test next |
 |---|---|---|
-| Basic image settings | V4L2 reports exposure mode and shutter, gain, anti-flicker, sharpness, hue, backlight compensation and red/blue balance. The app already uses V4L2 for focus, digital PTZ, brightness, contrast, saturation and white balance. | Expose the additional controls with ranges from `VIDIOC_QUERYCTRL`. Respect the auto/manual dependencies reported by the driver. |
+| Basic image settings | The app exposes exposure mode, shutter, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. V4L2 also reports gain, sharpness, hue, backlight compensation and red/blue balance. | Expose the additional controls with ranges from `VIDIOC_QUERYCTRL`. Respect the auto/manual dependencies reported by the driver. |
 | Gesture configuration | The camera supports gesture actions. The Linux app has no Meet SE 2 controls for enabling or configuring them. | Capture framing lock and gesture zoom switches individually and exercise each gesture. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |

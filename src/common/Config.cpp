@@ -46,6 +46,9 @@ void Config::setDefaults()
     m_settings.whiteBalance = 0;      // Auto
     m_settings.whiteBalanceKelvin = 5000;
     m_settings.focus = -1;            // Auto focus
+    m_settings.v4l2ExposureMode.reset();
+    m_settings.v4l2ShutterTime.reset();
+    m_settings.v4l2PowerLineFrequency.reset();
 
     // Audio defaults
     m_settings.audioAutoGain = true;
@@ -192,6 +195,9 @@ bool Config::load(std::vector<ValidationError> &errors)
         "virtual_camera_resolution",
         "white_balance_kelvin",
         "focus",
+        "v4l2_exposure_mode",
+        "v4l2_shutter_time",
+        "v4l2_power_line_frequency",
         "snapshot_directory"
     };
 
@@ -556,6 +562,25 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
             addError(InvalidValue, "focus must be an integer between 0 and 100");
             return false;
         }
+    } else if (key == "v4l2_exposure_mode" || key == "v4l2_shutter_time" || key == "v4l2_power_line_frequency") {
+        try {
+            size_t consumed = 0;
+            const int number = std::stoi(value, &consumed);
+            if (consumed != value.size() || number < 0 ||
+                (key == "v4l2_shutter_time" ? number == 0 : number > 3)) {
+                addError(InvalidValue, key + " is out of range");
+                return false;
+            }
+            if (key == "v4l2_exposure_mode")
+                m_settings.v4l2ExposureMode = number;
+            else if (key == "v4l2_shutter_time")
+                m_settings.v4l2ShutterTime = number;
+            else
+                m_settings.v4l2PowerLineFrequency = number;
+        } catch (...) {
+            addError(InvalidValue, key + " must be an integer");
+            return false;
+        }
     } else if (key == "audio_auto_gain") {
         if (!parseBool(value, m_settings.audioAutoGain)) {
             addError(InvalidValue, "audio_auto_gain must be true/false or enabled/disabled");
@@ -825,6 +850,13 @@ bool Config::save()
 
     file << "# Manual focus position (0-100, -1 = auto)\n";
     file << "focus=" << m_settings.focus << "\n\n";
+
+    if (m_settings.v4l2ExposureMode)
+        file << "v4l2_exposure_mode=" << *m_settings.v4l2ExposureMode << "\n";
+    if (m_settings.v4l2ShutterTime)
+        file << "v4l2_shutter_time=" << *m_settings.v4l2ShutterTime << "\n";
+    if (m_settings.v4l2PowerLineFrequency)
+        file << "v4l2_power_line_frequency=" << *m_settings.v4l2PowerLineFrequency << "\n";
 
     for (size_t i = 0; i < m_settings.presets.size(); ++i) {
         const auto &preset = m_settings.presets[i];

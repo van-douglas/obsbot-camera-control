@@ -5,6 +5,7 @@
 #include <map>
 #include <vector>
 #include <array>
+#include <optional>
 #include "MeetSe2FramingMode.h"
 
 /**
@@ -65,6 +66,9 @@ public:
         int whiteBalance;     // 0=Auto, 1=Daylight, 2=Fluorescent, etc.
         int whiteBalanceKelvin; // Manual Kelvin value (when whiteBalance==255)
         int focus;            // Manual focus position (0-100, -1 = auto)
+        std::optional<int> v4l2ExposureMode;
+        std::optional<int> v4l2ShutterTime; // 100 microsecond units
+        std::optional<int> v4l2PowerLineFrequency;
 
         // Audio
         bool audioAutoGain;   // Enable auto gain control for microphones

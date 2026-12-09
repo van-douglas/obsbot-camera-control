@@ -2,6 +2,10 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QSignalBlocker>
+#include <QStringList>
 #include <algorithm>
 
 CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget *parent)
@@ -63,6 +67,36 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     QVBoxLayout *imageLayout = new QVBoxLayout(imageGroupBox);
     imageLayout->setContentsMargins(16, 16, 16, 16);
     imageLayout->setSpacing(10);
+
+    m_v4l2ExposureControls = new QWidget(imageGroupBox);
+    m_v4l2ExposureLayout = new QFormLayout(m_v4l2ExposureControls);
+    m_v4l2ExposureLayout->setContentsMargins(0, 0, 0, 0);
+    m_exposureModeCombo = new QComboBox(m_v4l2ExposureControls);
+    m_shutterTimeSpinBox = new QDoubleSpinBox(m_v4l2ExposureControls);
+    m_shutterTimeSpinBox->setDecimals(1);
+    m_shutterTimeSpinBox->setSuffix(tr(" ms"));
+    m_shutterTimeSpinBox->setKeyboardTracking(false);
+    m_shutterTimeSpinBox->setToolTip(tr("Set how long the sensor collects light for each frame."));
+    m_powerLineFrequencyCombo = new QComboBox(m_v4l2ExposureControls);
+    m_powerLineFrequencyCombo->setToolTip(tr("Match the local power frequency to reduce flicker under artificial lighting."));
+    m_v4l2ExposureLayout->addRow(tr("Exposure"), m_exposureModeCombo);
+    m_v4l2ExposureLayout->addRow(tr("Shutter"), m_shutterTimeSpinBox);
+    m_v4l2ExposureLayout->addRow(tr("Anti-flicker"), m_powerLineFrequencyCombo);
+    imageLayout->addWidget(m_v4l2ExposureControls);
+    m_v4l2ExposureControls->hide();
+
+    connect(m_exposureModeCombo, &QComboBox::activated, this, [this](int index) {
+        if (!m_controller->setExposureMode(m_exposureModeCombo->itemData(index).toInt()))
+            updateV4l2ExposureControls(m_controller->getCurrentState());
+    });
+    connect(m_shutterTimeSpinBox, &QDoubleSpinBox::valueChanged, this, [this](double timeMs) {
+        if (!m_controller->setShutterTime(qRound(timeMs * 10)))
+            updateV4l2ExposureControls(m_controller->getCurrentState());
+    });
+    connect(m_powerLineFrequencyCombo, &QComboBox::activated, this, [this](int index) {
+        if (!m_controller->setPowerLineFrequency(m_powerLineFrequencyCombo->itemData(index).toInt()))
+            updateV4l2ExposureControls(m_controller->getCurrentState());
+    });
 
     // Brightness
     QHBoxLayout *brightnessLayout = new QHBoxLayout();
@@ -292,6 +326,7 @@ void CameraSettingsWidget::onWhiteBalanceKelvinChanged(int value)
 void CameraSettingsWidget::updateFromState(const CameraController::CameraState &state)
 {
     applyControlRanges();
+    updateV4l2ExposureControls(state);
 
     // Only update if state differs, not user-initiated, command timer expired, and not settling
     bool commandInFlight = m_commandTimer->isActive();
@@ -426,6 +461,61 @@ void CameraSettingsWidget::updateWhiteBalanceControls(int mode)
     const bool enableManual = manualSelected && rangeAvailable;
     m_whiteBalanceKelvinSlider->setEnabled(enableManual);
     m_whiteBalanceKelvinLabel->setEnabled(enableManual);
+}
+
+void CameraSettingsWidget::refreshV4l2ExposureControls()
+{
+    const QSignalBlocker exposureBlocker(m_exposureModeCombo);
+    const QSignalBlocker shutterBlocker(m_shutterTimeSpinBox);
+    const QSignalBlocker frequencyBlocker(m_powerLineFrequencyCombo);
+    const auto populateMenu = [](QComboBox *combo, const std::vector<int> &values, const QStringList &labels) {
+        combo->clear();
+        for (int value : values) {
+            if (value >= 0 && value < labels.size())
+                combo->addItem(labels.at(value), value);
+        }
+    };
+    const auto &exposureModes = m_controller->getV4l2ExposureModes();
+    populateMenu(m_exposureModeCombo, exposureModes,
+                 {tr("Auto"), tr("Manual"), tr("Shutter priority"), tr("Aperture priority")});
+    populateMenu(m_powerLineFrequencyCombo, m_controller->getV4l2PowerLineFrequencies(),
+                 {tr("Disabled"), tr("50 Hz"), tr("60 Hz"), tr("Auto")});
+
+    const bool hasShutter = std::any_of(exposureModes.begin(), exposureModes.end(), [this](int mode) {
+        return m_controller->canSetShutterTime(mode);
+    });
+    if (hasShutter) {
+        const auto range = m_controller->getV4l2ShutterRange();
+        m_shutterTimeSpinBox->setRange(range.min / 10.0, range.max / 10.0);
+        m_shutterTimeSpinBox->setSingleStep(range.step / 10.0);
+        m_shutterTimeSpinBox->setValue(range.defaultValue / 10.0);
+    }
+    m_shutterTimeSpinBox->setEnabled(false);
+
+    const auto showField = [this](QWidget *field, bool visible) {
+        field->setVisible(visible);
+        m_v4l2ExposureLayout->labelForField(field)->setVisible(visible);
+    };
+    showField(m_exposureModeCombo, m_exposureModeCombo->count() > 0);
+    showField(m_shutterTimeSpinBox, hasShutter);
+    showField(m_powerLineFrequencyCombo, m_powerLineFrequencyCombo->count() > 0);
+    m_v4l2ExposureControls->setVisible(m_exposureModeCombo->count() > 0 || hasShutter ||
+                                       m_powerLineFrequencyCombo->count() > 0);
+}
+
+void CameraSettingsWidget::updateV4l2ExposureControls(const CameraController::CameraState &state)
+{
+    if (m_v4l2ExposureControls->isHidden())
+        return;
+
+    const QSignalBlocker exposureBlocker(m_exposureModeCombo);
+    const QSignalBlocker shutterBlocker(m_shutterTimeSpinBox);
+    const QSignalBlocker frequencyBlocker(m_powerLineFrequencyCombo);
+    m_exposureModeCombo->setCurrentIndex(m_exposureModeCombo->findData(state.exposureMode));
+    m_powerLineFrequencyCombo->setCurrentIndex(m_powerLineFrequencyCombo->findData(state.powerLineFrequency));
+    m_shutterTimeSpinBox->setEnabled(m_controller->canSetShutterTime(state.exposureMode));
+    if (state.shutterTime > 0 && state.shutterTime != qRound(m_shutterTimeSpinBox->value() * 10))
+        m_shutterTimeSpinBox->setValue(state.shutterTime / 10.0);
 }
 
 void CameraSettingsWidget::setV4l2Mode(bool v4l2Only, bool hdrSupported)
