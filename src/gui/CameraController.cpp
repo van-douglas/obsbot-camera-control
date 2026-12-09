@@ -9,7 +9,8 @@ static constexpr int kDefaultWhiteBalanceKelvin = 4800;
 
 static int clampToControlStep(int value, const CameraController::ParamRange &range)
 {
-    return range.min + (qBound(range.min, value, range.max) - range.min) / range.step * range.step;
+    const auto offset = static_cast<qint64>(qBound(range.min, value, range.max)) - range.min;
+    return static_cast<int>(range.min + offset / range.step * range.step);
 }
 
 CameraController::CameraController(QObject *parent)
@@ -257,8 +258,8 @@ void CameraController::refreshV4l2ControlRanges()
     auto convert = [](V4l2Backend::ControlRange r) -> ParamRange {
         return {r.min, r.max, r.step, r.defaultValue, r.valid};
     };
-    const auto writableRange = [&convert](V4l2Backend::ControlRange range) {
-        return range.writable && range.min >= 0 && range.max >= range.min && range.step > 0
+    const auto writableRange = [&convert](V4l2Backend::ControlRange range, bool allowNegative = false) {
+        return range.writable && (allowNegative || range.min >= 0) && range.max >= range.min && range.step > 0
             ? convert(range) : ParamRange{};
     };
 
@@ -274,6 +275,7 @@ void CameraController::refreshV4l2ControlRanges()
                                              V4L2_EXPOSURE_MANUAL) != m_v4l2ExposureModes.end();
     m_v4l2GainRange = hasManualExposure ? writableRange(m_v4l2.queryRange(V4L2_CID_GAIN)) : ParamRange{};
     m_v4l2SharpnessRange = writableRange(m_v4l2.queryRange(V4L2_CID_SHARPNESS));
+    m_v4l2HueRange = writableRange(m_v4l2.queryRange(V4L2_CID_HUE), true);
     m_v4l2BacklightCompensationRange = writableRange(m_v4l2.queryRange(V4L2_CID_BACKLIGHT_COMPENSATION));
     if (std::none_of(m_v4l2ExposureModes.begin(), m_v4l2ExposureModes.end(), [this](int mode) {
         return canSetBacklightCompensation(mode);
@@ -372,6 +374,11 @@ void CameraController::updateV4l2ImageState()
     }
     readValue(V4L2_CID_SHARPNESS, m_v4l2SharpnessRange, m_currentState.sharpness);
     readValue(V4L2_CID_BACKLIGHT_COMPENSATION, m_v4l2BacklightCompensationRange, m_currentState.backlightCompensation);
+    if (m_v4l2HueRange.valid) {
+        const auto hue = m_v4l2.getControlValue(V4L2_CID_HUE);
+        if (hue && *hue >= m_v4l2HueRange.min && *hue <= m_v4l2HueRange.max)
+            m_currentState.hue = hue;
+    }
 
     m_cachedState.exposureMode = m_currentState.exposureMode;
     m_cachedState.shutterTime = m_currentState.shutterTime;
@@ -379,6 +386,7 @@ void CameraController::updateV4l2ImageState()
     m_cachedState.gain = m_currentState.gain;
     m_cachedState.sharpness = m_currentState.sharpness;
     m_cachedState.backlightCompensation = m_currentState.backlightCompensation;
+    m_cachedState.hue = m_currentState.hue;
 }
 
 void CameraController::disconnectFromCamera()
@@ -1022,6 +1030,27 @@ bool CameraController::setBacklightCompensation(int compensation)
     return true;
 }
 
+bool CameraController::setHue(int hue)
+{
+    if (!m_connected || !m_v4l2Only || !m_v4l2HueRange.valid)
+        return false;
+
+    const int value = clampToControlStep(hue, m_v4l2HueRange);
+    if (m_currentState.hue != value && !executeCommand(tr("Set hue"), [this, value] {
+        return m_v4l2.setControl(V4L2_CID_HUE, value) ? 0 : -EIO;
+    })) {
+        return false;
+    }
+
+    m_currentState.hue = value;
+    updateV4l2ImageState();
+    auto settings = m_config.getSettings();
+    settings.v4l2Hue = m_currentState.hue;
+    m_config.setSettings(settings);
+    emit stateChanged(m_currentState);
+    return true;
+}
+
 void CameraController::restoreV4l2ExposureDependentSettings(const Config::CameraSettings &settings)
 {
     if (settings.v4l2ShutterTime && canSetShutterTime(m_currentState.exposureMode))
@@ -1046,6 +1075,8 @@ void CameraController::restoreV4l2ImageSettings()
         setPowerLineFrequency(*settings.v4l2PowerLineFrequency);
     if (settings.v4l2Sharpness)
         setSharpness(*settings.v4l2Sharpness);
+    if (settings.v4l2Hue)
+        setHue(*settings.v4l2Hue);
 }
 
 bool CameraController::setWhiteBalance(int mode)
@@ -1482,12 +1513,14 @@ void CameraController::resetControlRanges()
     m_v4l2GainRange = {};
     m_v4l2SharpnessRange = {};
     m_v4l2BacklightCompensationRange = {};
+    m_v4l2HueRange = {};
     m_currentState.exposureMode = -1;
     m_currentState.shutterTime = -1;
     m_currentState.powerLineFrequency = -1;
     m_currentState.gain = -1;
     m_currentState.sharpness = -1;
     m_currentState.backlightCompensation = -1;
+    m_currentState.hue.reset();
     m_whiteBalanceFallbackActive = false;
     m_fallbackWhiteBalanceMode = static_cast<int>(Device::DevWhiteBalanceAuto);
 }

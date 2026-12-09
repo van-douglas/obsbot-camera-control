@@ -33,6 +33,7 @@ public:
     std::string cardName() const;
 
     int getControl(uint32_t id);
+    std::optional<int> getControlValue(uint32_t id);
     bool setControl(uint32_t id, int value);
     ControlRange queryRange(uint32_t id);
     std::vector<int> queryMenuValues(uint32_t id);

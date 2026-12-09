@@ -89,12 +89,16 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     m_sharpnessSpinBox = new QSpinBox(m_v4l2ImageControls);
     m_sharpnessSpinBox->setKeyboardTracking(false);
     m_sharpnessSpinBox->setToolTip(tr("Adjust how strongly the camera sharpens edges."));
+    m_hueSpinBox = new QSpinBox(m_v4l2ImageControls);
+    m_hueSpinBox->setKeyboardTracking(false);
+    m_hueSpinBox->setToolTip(tr("Shift colors in the camera image."));
     m_v4l2ImageLayout->addRow(tr("Exposure"), m_exposureModeCombo);
     m_v4l2ImageLayout->addRow(tr("Shutter"), m_shutterTimeSpinBox);
     m_v4l2ImageLayout->addRow(tr("Gain"), m_gainSpinBox);
     m_v4l2ImageLayout->addRow(tr("Backlight compensation"), m_backlightCompensationSpinBox);
     m_v4l2ImageLayout->addRow(tr("Anti-flicker"), m_powerLineFrequencyCombo);
     m_v4l2ImageLayout->addRow(tr("Sharpness"), m_sharpnessSpinBox);
+    m_v4l2ImageLayout->addRow(tr("Hue"), m_hueSpinBox);
     imageLayout->addWidget(m_v4l2ImageControls);
     m_v4l2ImageControls->hide();
 
@@ -120,6 +124,10 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     });
     connect(m_sharpnessSpinBox, &QSpinBox::valueChanged, this, [this](int sharpness) {
         if (!m_controller->setSharpness(sharpness))
+            updateV4l2ImageControls(m_controller->getCurrentState());
+    });
+    connect(m_hueSpinBox, &QSpinBox::valueChanged, this, [this](int hue) {
+        if (!m_controller->setHue(hue))
             updateV4l2ImageControls(m_controller->getCurrentState());
     });
 
@@ -528,9 +536,11 @@ void CameraSettingsWidget::refreshV4l2ImageControls()
     const auto gainRange = m_controller->getV4l2GainRange();
     const auto sharpnessRange = m_controller->getV4l2SharpnessRange();
     const auto backlightRange = m_controller->getV4l2BacklightCompensationRange();
+    const auto hueRange = m_controller->getV4l2HueRange();
     setupSpinBox(m_gainSpinBox, gainRange);
     setupSpinBox(m_sharpnessSpinBox, sharpnessRange);
     setupSpinBox(m_backlightCompensationSpinBox, backlightRange);
+    setupSpinBox(m_hueSpinBox, hueRange);
     m_gainSpinBox->setEnabled(false);
     m_backlightCompensationSpinBox->setEnabled(false);
 
@@ -544,8 +554,10 @@ void CameraSettingsWidget::refreshV4l2ImageControls()
     showField(m_backlightCompensationSpinBox, backlightRange.valid);
     showField(m_powerLineFrequencyCombo, m_powerLineFrequencyCombo->count() > 0);
     showField(m_sharpnessSpinBox, sharpnessRange.valid);
+    showField(m_hueSpinBox, hueRange.valid);
     m_v4l2ImageControls->setVisible(m_exposureModeCombo->count() > 0 || hasShutter || gainRange.valid ||
-                                   m_powerLineFrequencyCombo->count() > 0 || sharpnessRange.valid || backlightRange.valid);
+                                   m_powerLineFrequencyCombo->count() > 0 || sharpnessRange.valid ||
+                                   backlightRange.valid || hueRange.valid);
 }
 
 void CameraSettingsWidget::updateV4l2ImageControls(const CameraController::CameraState &state)
@@ -563,7 +575,7 @@ void CameraSettingsWidget::updateV4l2ImageControls(const CameraController::Camer
         m_shutterTimeSpinBox->setValue(state.shutterTime / 10.0);
 
     const auto updateSpinBox = [](QSpinBox *spinBox, int value) {
-        if (value >= 0 && spinBox->value() != value) {
+        if (value >= spinBox->minimum() && value <= spinBox->maximum() && spinBox->value() != value) {
             const QSignalBlocker blocker(spinBox);
             spinBox->setValue(value);
         }
@@ -573,6 +585,8 @@ void CameraSettingsWidget::updateV4l2ImageControls(const CameraController::Camer
     updateSpinBox(m_gainSpinBox, state.gain);
     updateSpinBox(m_sharpnessSpinBox, state.sharpness);
     updateSpinBox(m_backlightCompensationSpinBox, state.backlightCompensation);
+    if (state.hue)
+        updateSpinBox(m_hueSpinBox, *state.hue);
 }
 
 void CameraSettingsWidget::setV4l2Mode(bool v4l2Only, bool hdrSupported)

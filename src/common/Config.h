@@ -72,6 +72,7 @@ public:
         std::optional<int> v4l2Gain;
         std::optional<int> v4l2Sharpness;
         std::optional<int> v4l2BacklightCompensation;
+        std::optional<int> v4l2Hue;
 
         // Audio
         bool audioAutoGain;   // Enable auto gain control for microphones

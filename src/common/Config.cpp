@@ -52,6 +52,7 @@ void Config::setDefaults()
     m_settings.v4l2Gain.reset();
     m_settings.v4l2Sharpness.reset();
     m_settings.v4l2BacklightCompensation.reset();
+    m_settings.v4l2Hue.reset();
 
     // Audio defaults
     m_settings.audioAutoGain = true;
@@ -204,6 +205,7 @@ bool Config::load(std::vector<ValidationError> &errors)
         "v4l2_gain",
         "v4l2_sharpness",
         "v4l2_backlight_compensation",
+        "v4l2_hue",
         "snapshot_directory"
     };
 
@@ -570,12 +572,12 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
         }
     } else if (key == "v4l2_exposure_mode" || key == "v4l2_shutter_time" ||
                key == "v4l2_power_line_frequency" || key == "v4l2_gain" ||
-               key == "v4l2_sharpness" || key == "v4l2_backlight_compensation") {
+               key == "v4l2_sharpness" || key == "v4l2_backlight_compensation" || key == "v4l2_hue") {
         try {
             size_t consumed = 0;
             const int number = std::stoi(value, &consumed);
             const bool menuValue = key == "v4l2_exposure_mode" || key == "v4l2_power_line_frequency";
-            if (consumed != value.size() || number < 0 ||
+            if (consumed != value.size() || (key != "v4l2_hue" && number < 0) ||
                 (menuValue && number > 3) || (key == "v4l2_shutter_time" && number == 0)) {
                 addError(InvalidValue, key + " is out of range");
                 return false;
@@ -590,8 +592,10 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
                 m_settings.v4l2Gain = number;
             else if (key == "v4l2_sharpness")
                 m_settings.v4l2Sharpness = number;
-            else
+            else if (key == "v4l2_backlight_compensation")
                 m_settings.v4l2BacklightCompensation = number;
+            else
+                m_settings.v4l2Hue = number;
         } catch (...) {
             addError(InvalidValue, key + " must be an integer");
             return false;
@@ -878,6 +882,8 @@ bool Config::save()
         file << "v4l2_sharpness=" << *m_settings.v4l2Sharpness << "\n";
     if (m_settings.v4l2BacklightCompensation)
         file << "v4l2_backlight_compensation=" << *m_settings.v4l2BacklightCompensation << "\n";
+    if (m_settings.v4l2Hue)
+        file << "v4l2_hue=" << *m_settings.v4l2Hue << "\n";
 
     for (size_t i = 0; i < m_settings.presets.size(); ++i) {
         const auto &preset = m_settings.presets[i];

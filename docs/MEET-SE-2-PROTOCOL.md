@@ -182,13 +182,19 @@ Returning to 0 dimmed both regions in Auto and Aperture Priority. With HDR enabl
 
 The GUI exposes **Backlight compensation** under **Camera Image → Image Controls** in Auto and Aperture Priority. Its optional `v4l2_backlight_compensation` preference is applied when entering either mode. A live 1080p60 GUI test verified the endpoints and exposure-mode changes, set compensation to 0 in Auto, saved the profile in Manual, and confirmed that selecting Auto after restart reapplied 0. The tests restored the starting compensation and exposure settings.
 
+### Hue
+
+V4L2 control `0x00980903` advertises 0–100 in steps of 1, with a default of 50. A direct 1080p60 capture with white balance fixed at 4800 K confirmed the changes in the physical camera feed. In Manual Exposure at 6 ms and gain 16, the median chroma angle in the colored regions shifted roughly −40° at Hue 0 and +20° at Hue 100 relative to Hue 50. Both returns to 50 brought the chroma angle within 1° of the baseline. Auto Exposure showed a similar response. The test scene's brightness also changed at the extremes. These angles describe the measured output. The V4L2 setting uses the camera's raw units.
+
+The GUI exposes **Hue** under **Camera Image → Image Controls** and stores it as the optional `v4l2_hue` preference. The control uses the runtime bounds and step. The configuration parser preserves signed values for drivers with signed ranges. A live 1080p60 GUI test verified both endpoints, saved Hue 0, and confirmed the camera read back 0 after restart. The test restored the starting Hue and exposure settings.
+
 ## Linux porting candidates
 
 These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
 
 | Feature | What is available today | What to test next |
 |---|---|---|
-| Basic image settings | The app exposes exposure mode, shutter, gain, sharpness, backlight compensation, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. | Test hue and red/blue balance in live preview. |
+| Basic image settings | The app exposes exposure mode, shutter, gain, sharpness, backlight compensation, hue, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. | Test red/blue balance in live preview. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
 | Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |

@@ -275,16 +275,19 @@ std::string V4l2Backend::cardName() const
 
 int V4l2Backend::getControl(uint32_t id)
 {
+    return getControlValue(id).value_or(-1);
+}
+
+std::optional<int> V4l2Backend::getControlValue(uint32_t id)
+{
     int fd = openDevice();
     if (fd < 0)
-        return -1;
+        return std::nullopt;
     struct v4l2_control ctrl{};
     ctrl.id = id;
-    int result = -1;
-    if (ioctl(fd, VIDIOC_G_CTRL, &ctrl) == 0)
-        result = ctrl.value;
+    const bool ok = ioctl(fd, VIDIOC_G_CTRL, &ctrl) == 0;
     ::close(fd);
-    return result;
+    return ok ? std::optional<int>(ctrl.value) : std::nullopt;
 }
 
 bool V4l2Backend::setControl(uint32_t id, int value)

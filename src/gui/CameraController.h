@@ -73,6 +73,7 @@ public:
         int gain = -1;
         int sharpness = -1;
         int backlightCompensation = -1;
+        std::optional<int> hue;
 
         // Status
         int zoomRatio;
@@ -154,6 +155,7 @@ public:
     bool setGain(int gain);
     bool setSharpness(int sharpness);
     bool setBacklightCompensation(int compensation);
+    bool setHue(int hue);
     bool canSetShutterTime(int exposureMode) const;
     bool canSetGain(int exposureMode) const;
     bool canSetBacklightCompensation(int exposureMode) const;
@@ -181,6 +183,7 @@ public:
     ParamRange getV4l2GainRange() const { return m_v4l2GainRange; }
     ParamRange getV4l2SharpnessRange() const { return m_v4l2SharpnessRange; }
     ParamRange getV4l2BacklightCompensationRange() const { return m_v4l2BacklightCompensationRange; }
+    ParamRange getV4l2HueRange() const { return m_v4l2HueRange; }
 
 signals:
     void cameraConnected(const CameraInfo &info);
@@ -227,6 +230,7 @@ private:
     ParamRange m_v4l2GainRange;
     ParamRange m_v4l2SharpnessRange;
     ParamRange m_v4l2BacklightCompensationRange;
+    ParamRange m_v4l2HueRange;
     int m_lastRequestedWhiteBalance;
     bool m_whiteBalanceFallbackActive;
     int m_fallbackWhiteBalanceMode;

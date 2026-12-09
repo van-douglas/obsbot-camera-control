@@ -158,6 +158,7 @@ private:
     QSpinBox *m_backlightCompensationSpinBox;
     QComboBox *m_powerLineFrequencyCombo;
     QSpinBox *m_sharpnessSpinBox;
+    QSpinBox *m_hueSpinBox;
 
     bool m_userInitiated;  // Track if change was user-initiated
     QTimer *m_commandTimer;  // Debounce timer for command completion
