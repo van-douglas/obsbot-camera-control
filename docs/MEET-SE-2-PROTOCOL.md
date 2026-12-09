@@ -87,10 +87,16 @@ OBSBOT Center sends a 60-byte `SET_CUR` to Extension Unit `0x02`, selector `0x06
 |---|---|---|
 | Off | `00 01 00` | `00 00 00` |
 | Group | `0d 02 00 ff` | `00 ff ff` |
-| Single Close-Up (landscape) | `0d 02 01 00` | `01 00 10` |
+| Single Close-Up (landscape) / Single Body (portrait) | `0d 02 01 00` | `01 00 10` |
 | Upper Body | `0d 02 01 01` | `01 01 11` |
 
 The initial toggle capture saw `00 01 02` for On while OBSBOT Center showed Group. The mode-specific `0d` commands each enable framing and select the requested mode with a single write. Linux confirmed all three commands and their readback during live 1080p60. The app uses a mode-specific command when the checkbox is enabled or the selected mode changes while framing is on. A selection made while framing is off is saved as a preference.
+
+The portrait capture confirmed that OBSBOT Center sends `0d 02 01 00` for **Single Body** and `0d 02 01 01` for **Upper Body**. The same single-person framing setting applies in both orientations. The app displays **Single Body** when the device reports portrait and preserves the existing `meet_se2_framing_mode=close_up` setting for configuration compatibility. [OBSBOT framing modes](https://www.obsbot.com/obsbot-meet-se-full-hd-webcam/faq)
+
+Status offset `0x0c` was `0x00` in landscape, `0x02` on one portrait side, and `0x05` on the opposite side. The tested portrait MJPEG feed still carried full-width `1920 × 1080` frames. The app rotates landscape-shaped input 90° counterclockwise for `0x02` and 90° clockwise for `0x05`. The processed portrait frame dimensions are transposed for display and snapshots. During live preview, the app schedules background orientation reads every 250 ms and skips a poll if the previous read is still running. The **Lock rotation** button holds the applied image rotation while physical orientation and framing mode continue to update.
+
+With the camera still in portrait on Linux, the GUI selected Group, Single Body and Upper Body, confirmed each selection from the device, and switched Single Body off and back on. The on/off and mode commands were the same as in landscape.
 
 Read the selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The 60-byte status block starts with `0x27`. The mode bytes in the table distinguish Off and the three selections. Status offset `0x11` can read `0x00` with framing configured or remain `0x01` after the mode bytes show Off. It can also alternate between `0x01` and `0x03` during framing. Use the mode bytes first when synchronizing the checkbox. Tested mode changes at 1080p60 left HDR enabled. [Linux implementation](../src/gui/V4l2Backend.cpp)
 
@@ -127,10 +133,9 @@ These are gaps in this app's Meet SE 2 support. Some have standard Linux control
 | Feature | What is available today | What to test next |
 |---|---|---|
 | Basic image settings | V4L2 reports exposure mode and shutter, gain, anti-flicker, sharpness, hue, backlight compensation and red/blue balance. The app already uses V4L2 for focus, digital PTZ, brightness, contrast, saturation and white balance. | Expose the additional controls with ranges from `VIDIOC_QUERYCTRL`. Respect the auto/manual dependencies reported by the driver. |
-| AI auto-framing modes | The Linux app supports Group, Single Close-Up, and Upper Body. OBSBOT also lists Single Body in portrait orientation. | Capture the portrait-only Single Body mode separately and verify the status and visible framing. |
 | Gesture configuration | The camera supports gesture actions. The Linux app has no Meet SE 2 controls for enabling or configuring them. | Capture framing lock and gesture zoom switches individually and exercise each gesture. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
-| Camera-native orientation and mirroring | OBSBOT documents landscape, portrait and upside-down modes. The app can mirror its own preview. | Check automatic rotation first, then capture any explicit orientation or mirror setting offered in Center. Verify the change in a second capture app. |
+| Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
 | Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |
 | High-Resolution Mode | OBSBOT describes this separate mode as favoring higher resolutions at up to 60 fps in third-party apps. It was greyed out during the Windows test, so there is no attributed toggle trace. | Capture both positions when Center allows a toggle. Compare the USB descriptors and frame negotiation after reconnect. This toggle was unnecessary for the verified direct 1080p/100 negotiation. |
 | 720p at 120 or 150 fps | OBSBOT lists both rates. The tested USB descriptor exposes at most 60 fps at 720p. | Probe MJPEG format 1, frame 2 with the candidate intervals, read back the result and measure complete 1280 × 720 JPEG frames. |

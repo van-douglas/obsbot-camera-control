@@ -3,9 +3,11 @@
 
 #include <QObject>
 #include <QDeadlineTimer>
+#include <QFutureWatcher>
 #include <QTimer>
 #include <QMap>
 #include <memory>
+#include <optional>
 #include <functional>
 #include <vector>
 #include <dev/devs.hpp>
@@ -35,6 +37,7 @@ public:
         // Tracking
         bool autoFramingEnabled;
         MeetSe2FramingMode meetSe2FramingMode = MeetSe2FramingMode::UpperBody;
+        int meetSe2PortraitRotation = 0;
         int aiMode;
         int aiSubMode;
         bool autoZoomEnabled;
@@ -96,6 +99,7 @@ public:
 
     // State
     CameraState getCurrentState();
+    void pollMeetSe2Orientation();
     bool hasTiny2Capabilities() const;
     // True for models that track with a motorised gimbal (Tiny and Tail
     // families). Meet-family cameras frame by digital zoom and crop instead.
@@ -166,6 +170,13 @@ private:
     bool m_v4l2HdrSupported = false;
     bool m_v4l2AutoFramingSupported = false;
     QDeadlineTimer m_v4l2AutoFramingSettle;
+    struct PortraitRotationRead {
+        quint64 revision;
+        std::optional<int> degrees;
+    };
+    QFutureWatcher<PortraitRotationRead> m_portraitRotationRead;
+    quint64 m_portraitRotationRevision = 0;
+    bool m_portraitRotationReadPending = false;
     V4l2Backend m_v4l2;
     QTimer *m_v4l2ScanTimer = nullptr;
     QTimer *m_sdkGraceTimer = nullptr;  // Waits for async SDK detection before V4L2 fallback

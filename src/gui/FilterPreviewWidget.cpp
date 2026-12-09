@@ -59,6 +59,7 @@ uniform float u_duoToneIntensity;
 uniform vec3 u_duoToneShadow;
 uniform vec3 u_duoToneHighlight;
 uniform int u_horizontalFlip;
+uniform int u_rotation;
 
 in vec2 v_texCoord;
 out vec4 fragColor;
@@ -78,6 +79,11 @@ void main()
     vec2 uv = vec2(v_texCoord.x, 1.0 - v_texCoord.y);
     if (u_horizontalFlip == 1) {
         uv.x = 1.0 - uv.x;
+    }
+    if (u_rotation == 90) {
+        uv = vec2(1.0 - uv.y, uv.x);
+    } else if (u_rotation == -90) {
+        uv = vec2(uv.y, 1.0 - uv.x);
     }
 
     vec4 src = texture(u_texture, uv);
@@ -215,6 +221,26 @@ void FilterPreviewWidget::updateVideoFrame(const QVideoFrame &frame)
         updateImage(copy.toImage());
 }
 
+void FilterPreviewWidget::setFrameRotation(int degrees)
+{
+    if (m_frameRotation == degrees)
+        return;
+
+    m_frameRotation = degrees;
+    m_emitPending = true;
+    update();
+}
+
+int FilterPreviewWidget::frameRotation(const QSize &sourceSize) const
+{
+    return sourceSize.width() > sourceSize.height() ? m_frameRotation : 0;
+}
+
+QSize FilterPreviewWidget::rotatedFrameSize(const QSize &sourceSize) const
+{
+    return frameRotation(sourceSize) != 0 ? sourceSize.transposed() : sourceSize;
+}
+
 void FilterPreviewWidget::updateImage(QImage image)
 {
     if (image.isNull()) {
@@ -274,9 +300,11 @@ void FilterPreviewWidget::paintGL()
         return;
     }
 
-    const QSize frameSize = m_currentImage.size();
+    const QSize sourceSize = m_currentImage.size();
+    const QSize frameSize = rotatedFrameSize(sourceSize);
     m_program->bind();
-    m_program->setUniformValue("u_texelSize", QVector2D(1.0f / frameSize.width(), 1.0f / frameSize.height()));
+    m_program->setUniformValue("u_texelSize", QVector2D(1.0f / sourceSize.width(), 1.0f / sourceSize.height()));
+    m_program->setUniformValue("u_rotation", frameRotation(sourceSize));
     applyEffectsUniforms();
 
     ensureFramebuffer(frameSize);
@@ -295,7 +323,7 @@ void FilterPreviewWidget::paintGL()
         m_emitPending = false;
     }
 
-    renderToCurrentTarget(size());
+    renderToCurrentTarget((QSizeF(size()) * devicePixelRatioF()).toSize());
     m_program->release();
 }
 
@@ -420,16 +448,13 @@ void FilterPreviewWidget::renderToCurrentTarget(const QSize &targetSize)
         return;
     }
 
-    const qreal dpr = devicePixelRatioF();
-    const QSize physicalSize = (QSizeF(targetSize) * dpr).toSize();
-
-    glViewport(0, 0, physicalSize.width(), physicalSize.height());
+    glViewport(0, 0, targetSize.width(), targetSize.height());
     glClear(GL_COLOR_BUFFER_BIT);
 
     m_program->bind();
     m_program->setUniformValue("u_texture", 0);
-    const QSizeF frameSize = frameAspectSize();
-    const qreal frameAspect = frameSize.width() / frameSize.height();
+    const QSize frameSize = rotatedFrameSize(m_currentImage.size());
+    const qreal frameAspect = static_cast<qreal>(frameSize.width()) / frameSize.height();
     const qreal targetAspect = static_cast<qreal>(targetSize.width()) / targetSize.height();
 
     QVector2D scale(1.0f, 1.0f);
@@ -449,14 +474,6 @@ void FilterPreviewWidget::renderToCurrentTarget(const QSize &targetSize)
 
     m_texture->release();
     m_program->release();
-}
-
-QSizeF FilterPreviewWidget::frameAspectSize() const
-{
-    if (m_currentImage.isNull()) {
-        return QSizeF(16.0, 9.0);
-    }
-    return QSizeF(m_currentImage.size());
 }
 
 void FilterPreviewWidget::cleanupGLResources()

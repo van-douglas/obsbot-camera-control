@@ -34,10 +34,15 @@ V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
     V4l2Backend::MeetSe2Controls controls;
     if (status[6] <= 1)
         controls.hdr = status[6] != 0;
+    switch (status[0x0c]) {
+        case 0x02: controls.portraitRotation = -90; break;
+        case 0x05: controls.portraitRotation = 90; break;
+        default: controls.portraitRotation = 0; break;
+    }
     if (status[0x18] == 0 && status[0x1c] == 0xff && status[0x20] == 0xff)
         controls.framingMode = MeetSe2FramingMode::Group;
     else if (status[0x18] == 1 && status[0x1c] == 0 && status[0x20] == 0x10)
-        controls.framingMode = MeetSe2FramingMode::CloseUp;
+        controls.framingMode = MeetSe2FramingMode::Single;
     else if (status[0x18] == 1 && status[0x1c] == 1 && status[0x20] == 0x11)
         controls.framingMode = MeetSe2FramingMode::UpperBody;
 
@@ -196,7 +201,7 @@ int V4l2Backend::setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) c
     if (mode) {
         switch (*mode) {
             case MeetSe2FramingMode::Group: command = {0x0d, 0x02, 0x00, 0xff}; break;
-            case MeetSe2FramingMode::CloseUp: command = {0x0d, 0x02, 0x01, 0x00}; break;
+            case MeetSe2FramingMode::Single: command = {0x0d, 0x02, 0x01, 0x00}; break;
             case MeetSe2FramingMode::UpperBody: command = {0x0d, 0x02, 0x01, 0x01}; break;
         }
     }

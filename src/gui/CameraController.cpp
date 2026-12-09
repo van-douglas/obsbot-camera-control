@@ -1,6 +1,7 @@
 #include "CameraController.h"
 #include <QThread>
 #include <QDebug>
+#include <QtConcurrentRun>
 #include <algorithm>
 
 static constexpr int kDefaultWhiteBalanceKelvin = 4800;
@@ -21,6 +22,19 @@ CameraController::CameraController(QObject *parent)
     // Create settling timer
     m_settlingTimer = new QTimer(this);
     m_settlingTimer->setSingleShot(true);
+
+    connect(&m_portraitRotationRead, &QFutureWatcher<PortraitRotationRead>::finished, this, [this] {
+        m_portraitRotationReadPending = false;
+        const auto reading = m_portraitRotationRead.result();
+        // A full status read or a disconnect may have superseded this result.
+        if (reading.revision != m_portraitRotationRevision || !reading.degrees ||
+            *reading.degrees == m_currentState.meetSe2PortraitRotation)
+            return;
+
+        m_currentState.meetSe2PortraitRotation = *reading.degrees;
+        m_cachedState.meetSe2PortraitRotation = *reading.degrees;
+        emit stateChanged(m_currentState);
+    });
 
     resetControlRanges();
 }
@@ -220,6 +234,7 @@ void CameraController::connectV4l2(const std::string &devicePath)
     m_currentState.hdrEnabled = controls.hdr.value_or(false);
     m_currentState.autoFramingEnabled = controls.autoFraming.value_or(false);
     m_currentState.meetSe2FramingMode = controls.framingMode.value_or(m_config.getSettings().meetSe2FramingMode);
+    m_currentState.meetSe2PortraitRotation = controls.portraitRotation.value_or(0);
     refreshV4l2ControlRanges();
 
     m_v4l2.setWhiteBalanceAuto(false);
@@ -254,6 +269,10 @@ void CameraController::updateV4l2State()
         const auto controls = m_v4l2.getMeetSe2Controls();
         if (m_v4l2HdrSupported && controls.hdr)
             m_currentState.hdrEnabled = *controls.hdr;
+        if (controls.portraitRotation) {
+            ++m_portraitRotationRevision;
+            m_currentState.meetSe2PortraitRotation = *controls.portraitRotation;
+        }
         if (m_v4l2AutoFramingSupported && m_v4l2AutoFramingSettle.hasExpired()) {
             if (controls.autoFraming)
                 m_currentState.autoFramingEnabled = *controls.autoFraming;
@@ -298,6 +317,7 @@ void CameraController::disconnectFromCamera()
 
     if (m_connected) {
         if (m_v4l2Only) {
+            ++m_portraitRotationRevision;
             m_v4l2.close();
             m_v4l2Only = false;
             m_v4l2HdrSupported = false;
@@ -345,6 +365,21 @@ CameraController::CameraState CameraController::getCurrentState()
             updateState();
     }
     return isSettling() ? m_cachedState : m_currentState;
+}
+
+void CameraController::pollMeetSe2Orientation()
+{
+    if (!hasV4l2AutoFraming() || m_portraitRotationReadPending)
+        return;
+
+    m_portraitRotationReadPending = true;
+    m_portraitRotationRead.setFuture(QtConcurrent::run(
+        [devicePath = m_v4l2.devicePath(), revision = m_portraitRotationRevision] {
+            V4l2Backend camera;
+            if (!camera.open(devicePath))
+                return PortraitRotationRead{revision, std::nullopt};
+            return PortraitRotationRead{revision, camera.getMeetSe2Controls().portraitRotation};
+        }));
 }
 
 bool CameraController::hasTiny2Capabilities() const

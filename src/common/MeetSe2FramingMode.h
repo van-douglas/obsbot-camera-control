@@ -3,7 +3,7 @@
 
 enum class MeetSe2FramingMode {
     Group,
-    CloseUp,
+    Single,
     UpperBody
 };
 

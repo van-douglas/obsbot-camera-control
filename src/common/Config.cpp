@@ -330,7 +330,7 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
         if (value == "group")
             m_settings.meetSe2FramingMode = MeetSe2FramingMode::Group;
         else if (value == "close_up")
-            m_settings.meetSe2FramingMode = MeetSe2FramingMode::CloseUp;
+            m_settings.meetSe2FramingMode = MeetSe2FramingMode::Single;
         else if (value == "upper_body")
             m_settings.meetSe2FramingMode = MeetSe2FramingMode::UpperBody;
         else {
@@ -750,7 +750,7 @@ bool Config::save()
     file << "meet_se2_framing_mode=";
     switch (m_settings.meetSe2FramingMode) {
         case MeetSe2FramingMode::Group: file << "group"; break;
-        case MeetSe2FramingMode::CloseUp: file << "close_up"; break;
+        case MeetSe2FramingMode::Single: file << "close_up"; break;
         case MeetSe2FramingMode::UpperBody: file << "upper_body"; break;
     }
     file << "\n\n";

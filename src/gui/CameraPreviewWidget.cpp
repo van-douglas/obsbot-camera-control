@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QMediaCaptureSession>
 #include <QMediaDevices>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStringList>
 #include <QTimer>
@@ -73,6 +74,7 @@ CameraPreviewWidget::CameraPreviewWidget(QWidget *parent)
     , m_filterPreviewWidget(nullptr)
     , m_formatCombo(nullptr)
     , m_statusLabel(nullptr)
+    , m_rotationLockButton(nullptr)
     , m_controlRow(nullptr)
     , m_virtualCameraStreamer(nullptr)
     , m_selectedFormatId(QStringLiteral("auto"))
@@ -123,7 +125,19 @@ void CameraPreviewWidget::setupUI()
 
     m_statusLabel = new QLabel(tr("Preview disabled"), this);
     m_statusLabel->setStyleSheet("color: palette(mid); font-size: 11px;");
-    layout->addWidget(m_statusLabel);
+    auto *statusLayout = new QHBoxLayout();
+    statusLayout->addWidget(m_statusLabel, 1);
+    m_rotationLockButton = new QPushButton(tr("Lock rotation"), this);
+    m_rotationLockButton->setCheckable(true);
+    m_rotationLockButton->setToolTip(tr("Keep the current image orientation when the camera turns."));
+    m_rotationLockButton->hide();
+    connect(m_rotationLockButton, &QPushButton::toggled, this, [this](bool locked) {
+        m_rotationLockButton->setText(locked ? tr("Unlock rotation") : tr("Lock rotation"));
+        if (!locked)
+            m_filterPreviewWidget->setFrameRotation(m_detectedRotation);
+    });
+    statusLayout->addWidget(m_rotationLockButton);
+    layout->addLayout(statusLayout);
 
     m_filterPreviewWidget = new FilterPreviewWidget(this);
     m_filterPreviewWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -219,6 +233,24 @@ FilterPreviewWidget::VideoEffectsSettings CameraPreviewWidget::videoEffects() co
         return FilterPreviewWidget::VideoEffectsSettings::defaults();
     }
     return m_filterPreviewWidget->videoEffects();
+}
+
+void CameraPreviewWidget::setRotationLockAvailable(bool available)
+{
+    m_rotationLockButton->setVisible(available);
+    if (!available) {
+        const QSignalBlocker blocker(m_rotationLockButton);
+        m_rotationLockButton->setChecked(false);
+        m_rotationLockButton->setText(tr("Lock rotation"));
+        setFrameRotation(0);
+    }
+}
+
+void CameraPreviewWidget::setFrameRotation(int degrees)
+{
+    m_detectedRotation = degrees;
+    if (!m_rotationLockButton->isChecked())
+        m_filterPreviewWidget->setFrameRotation(degrees);
 }
 
 void CameraPreviewWidget::captureSnapshot()
@@ -360,11 +392,11 @@ void CameraPreviewWidget::pollDirectPreview()
     if (image.isNull())
         return;
 
+    updateAspectRatio(image.size());
     m_filterPreviewWidget->updateImage(std::move(image));
     if (!m_directPreviewStarted) {
         m_directPreviewStarted = true;
         updateStatus(tr("Preview running (1920 × 1080 @ 100 fps, USB)"));
-        emit aspectRatioChanged(16.0 / 9.0);
         emit previewStarted();
     }
 }
@@ -377,10 +409,8 @@ void CameraPreviewWidget::handleIncomingFrame(const QVideoFrame &frame)
 
     m_filterPreviewWidget->updateVideoFrame(frame);
 
-    if (frame.isValid() && frame.width() > 0 && frame.height() > 0) {
-        emit aspectRatioChanged(static_cast<double>(frame.width()) /
-                                static_cast<double>(frame.height()));
-    }
+    if (frame.isValid())
+        updateAspectRatio(frame.size());
 }
 
 void CameraPreviewWidget::applySelectedFormat()
@@ -614,19 +644,14 @@ void CameraPreviewWidget::refreshFormatOptions(const QCameraDevice &device)
 void CameraPreviewWidget::updateAspectRatioFromFormat(const QCameraFormat &format)
 {
     const QSize resolution = format.resolution();
-    if (!resolution.isValid()) {
-        emit aspectRatioChanged(16.0 / 9.0);
-        return;
-    }
+    updateAspectRatio(resolution.isEmpty() ? QSize(16, 9) : resolution);
+}
 
-    if (resolution.height() == 0) {
-        emit aspectRatioChanged(16.0 / 9.0);
-        return;
-    }
-
-    const double ratio = static_cast<double>(resolution.width()) /
-                         static_cast<double>(resolution.height());
-    emit aspectRatioChanged(ratio);
+void CameraPreviewWidget::updateAspectRatio(const QSize &sourceSize)
+{
+    const QSize outputSize = m_filterPreviewWidget->rotatedFrameSize(sourceSize);
+    if (!outputSize.isEmpty())
+        emit aspectRatioChanged(static_cast<double>(outputSize.width()) / outputSize.height());
 }
 
 void CameraPreviewWidget::updateStatus(const QString &message)

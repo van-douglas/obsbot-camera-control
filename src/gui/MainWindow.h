@@ -136,6 +136,7 @@ private:
 
     // Status timer
     QTimer *m_statusTimer;
+    QTimer m_meetSe2OrientationTimer;
     QTimer m_meetSe2PreviewSettleTimer;
     bool m_meetSe2FastPreviewActive = false;
     bool m_meetSe2FramingNeedsRestore = false;

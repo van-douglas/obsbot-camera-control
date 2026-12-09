@@ -185,6 +185,8 @@ MainWindow::MainWindow(QWidget *parent)
     m_meetSe2PreviewSettleTimer.setSingleShot(true);
     m_meetSe2PreviewSettleTimer.setInterval(2000);
     connect(&m_meetSe2PreviewSettleTimer, &QTimer::timeout, this, &MainWindow::finishMeetSe2PreviewSettling);
+    m_meetSe2OrientationTimer.setInterval(250);
+    connect(&m_meetSe2OrientationTimer, &QTimer::timeout, m_controller, &CameraController::pollMeetSe2Orientation);
 
     setupUI();
     setupTrayIcon();
@@ -936,6 +938,9 @@ void MainWindow::updatePreviewControls()
 
 void MainWindow::onPreviewStateChanged(bool enabled)
 {
+    if (!enabled)
+        m_meetSe2OrientationTimer.stop();
+
     const bool hasAutoFraming = m_controller->hasV4l2AutoFraming();
     const bool meetSe2 = m_controller->hasV4l2HDR() || hasAutoFraming;
     const bool fastPreview = meetSe2 && m_previewWidget->is100FpsPreviewActive();
@@ -1101,6 +1106,9 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
     bool v4l2Mode = m_controller->isV4l2Only();
     m_trackingWidget->setV4l2Mode(v4l2Mode, m_controller->hasV4l2AutoFraming());
     m_settingsWidget->setV4l2Mode(v4l2Mode, m_controller->hasV4l2HDR());
+    m_previewWidget->setRotationLockAvailable(m_controller->hasV4l2AutoFraming());
+    if (m_controller->hasV4l2AutoFraming() && m_previewWidget->isPreviewEnabled())
+        m_meetSe2OrientationTimer.start();
     updateMeetSe2ControlAvailability();
 
     // The first V4L2 status update can replace the loaded checkbox value.
@@ -1138,6 +1146,8 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
 void MainWindow::onCameraDisconnected()
 {
     m_meetSe2FramingNeedsRestore = false;
+    m_meetSe2OrientationTimer.stop();
+    m_previewWidget->setRotationLockAvailable(false);
     updateMeetSe2ControlAvailability();
     m_isCameraSwitch = false;
     m_deviceInfoLabel->setText("❌ Camera Disconnected");
@@ -1162,6 +1172,7 @@ void MainWindow::onStateChanged(const CameraController::CameraState &state)
     // Update all widgets with new state
     m_trackingWidget->updateFromState(state);
     m_settingsWidget->updateFromState(state);
+    m_previewWidget->setFrameRotation(m_controller->hasV4l2AutoFraming() ? state.meetSe2PortraitRotation : 0);
     if (m_controller->hasV4l2AutoFraming())
         updateMeetSe2ControlAvailability();
 
@@ -1526,6 +1537,9 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 
 void MainWindow::onPreviewStarted()
 {
+    if (m_controller->hasV4l2AutoFraming())
+        m_meetSe2OrientationTimer.start();
+
     if (!m_previewWidget->is100FpsPreviewActive() &&
         (m_meetSe2PreviewSettleTimer.isActive() || m_meetSe2FramingNeedsRestore))
         m_meetSe2PreviewSettleTimer.start();

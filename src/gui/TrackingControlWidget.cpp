@@ -40,7 +40,7 @@ TrackingControlWidget::TrackingControlWidget(CameraController *controller, QWidg
     auto *framingLabel = new QLabel(tr("Framing Mode"), m_meetSe2FramingRow);
     m_meetSe2FramingCombo = new QComboBox(m_meetSe2FramingRow);
     m_meetSe2FramingCombo->addItem(tr("Group"), static_cast<int>(MeetSe2FramingMode::Group));
-    m_meetSe2FramingCombo->addItem(tr("Single Close-Up"), static_cast<int>(MeetSe2FramingMode::CloseUp));
+    m_meetSe2FramingCombo->addItem(tr("Single Close-Up"), static_cast<int>(MeetSe2FramingMode::Single));
     m_meetSe2FramingCombo->addItem(tr("Upper Body"), static_cast<int>(MeetSe2FramingMode::UpperBody));
     framingLabel->setBuddy(m_meetSe2FramingCombo);
     framingLayout->addWidget(framingLabel);
@@ -308,6 +308,15 @@ void TrackingControlWidget::onTrackingToggled(bool checked)
 
 void TrackingControlWidget::updateFromState(const CameraController::CameraState &state)
 {
+    if (m_controller->hasV4l2AutoFraming()) {
+        const int index = m_meetSe2FramingCombo->findData(static_cast<int>(MeetSe2FramingMode::Single));
+        const QString name = state.meetSe2PortraitRotation != 0 ? tr("Single Body") : tr("Single Close-Up");
+        if (m_meetSe2FramingCombo->itemText(index) != name) {
+            QSignalBlocker blocker(m_meetSe2FramingCombo);
+            m_meetSe2FramingCombo->setItemText(index, name);
+        }
+    }
+
     // Only update if:
     // 1. State differs from what's shown AND
     // 2. Not during user action AND

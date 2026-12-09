@@ -76,6 +76,7 @@ public:
         std::optional<bool> hdr;
         std::optional<bool> autoFraming;
         std::optional<MeetSe2FramingMode> framingMode;
+        std::optional<int> portraitRotation;
     };
 
     MeetSe2Controls getMeetSe2Controls() const;

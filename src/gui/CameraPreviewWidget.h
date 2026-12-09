@@ -12,6 +12,7 @@ class QComboBox;
 class QLabel;
 class MeetSe2Preview;
 class QMediaCaptureSession;
+class QPushButton;
 class QTimer;
 class QVideoSink;
 class QWidget;
@@ -44,6 +45,8 @@ public:
     void setControlsVisible(bool visible);
     void setVirtualCameraStreamer(VirtualCameraStreamer *streamer);
     void setVideoEffects(const FilterPreviewWidget::VideoEffectsSettings &settings);
+    void setRotationLockAvailable(bool available);
+    void setFrameRotation(int degrees);
     FilterPreviewWidget::VideoEffectsSettings videoEffects() const;
     void captureSnapshot();
 
@@ -72,6 +75,7 @@ private:
     void refreshFormatOptions(const QCameraDevice &device);
     void applySelectedFormat();
     void updateAspectRatioFromFormat(const QCameraFormat &format);
+    void updateAspectRatio(const QSize &sourceSize);
     void updateStatus(const QString &message);
     QCameraFormat selectBestFallbackFormat() const;
     QCameraFormat chooseDefaultFormat() const;
@@ -83,11 +87,13 @@ private:
     FilterPreviewWidget *m_filterPreviewWidget;
     QComboBox *m_formatCombo;
     QLabel *m_statusLabel;
+    QPushButton *m_rotationLockButton;
     QWidget *m_controlRow;
     VirtualCameraStreamer *m_virtualCameraStreamer;
     QString m_selectedFormatId;
     QString m_requestedDeviceId;
     QString m_directUsbAddress;
+    int m_detectedRotation = 0;
     QList<QCameraFormat> m_availableFormats;
     std::unique_ptr<MeetSe2Preview> m_directPreview;
     QTimer *m_directPreviewTimer;
