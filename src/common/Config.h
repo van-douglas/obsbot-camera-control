@@ -69,6 +69,8 @@ public:
         std::optional<int> v4l2ExposureMode;
         std::optional<int> v4l2ShutterTime; // 100 microsecond units
         std::optional<int> v4l2PowerLineFrequency;
+        std::optional<int> v4l2Gain;
+        std::optional<int> v4l2Sharpness;
 
         // Audio
         bool audioAutoGain;   // Enable auto gain control for microphones

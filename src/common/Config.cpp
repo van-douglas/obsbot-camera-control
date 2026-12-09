@@ -49,6 +49,8 @@ void Config::setDefaults()
     m_settings.v4l2ExposureMode.reset();
     m_settings.v4l2ShutterTime.reset();
     m_settings.v4l2PowerLineFrequency.reset();
+    m_settings.v4l2Gain.reset();
+    m_settings.v4l2Sharpness.reset();
 
     // Audio defaults
     m_settings.audioAutoGain = true;
@@ -198,6 +200,8 @@ bool Config::load(std::vector<ValidationError> &errors)
         "v4l2_exposure_mode",
         "v4l2_shutter_time",
         "v4l2_power_line_frequency",
+        "v4l2_gain",
+        "v4l2_sharpness",
         "snapshot_directory"
     };
 
@@ -562,12 +566,14 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
             addError(InvalidValue, "focus must be an integer between 0 and 100");
             return false;
         }
-    } else if (key == "v4l2_exposure_mode" || key == "v4l2_shutter_time" || key == "v4l2_power_line_frequency") {
+    } else if (key == "v4l2_exposure_mode" || key == "v4l2_shutter_time" ||
+               key == "v4l2_power_line_frequency" || key == "v4l2_gain" || key == "v4l2_sharpness") {
         try {
             size_t consumed = 0;
             const int number = std::stoi(value, &consumed);
+            const bool menuValue = key == "v4l2_exposure_mode" || key == "v4l2_power_line_frequency";
             if (consumed != value.size() || number < 0 ||
-                (key == "v4l2_shutter_time" ? number == 0 : number > 3)) {
+                (menuValue && number > 3) || (key == "v4l2_shutter_time" && number == 0)) {
                 addError(InvalidValue, key + " is out of range");
                 return false;
             }
@@ -575,8 +581,12 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
                 m_settings.v4l2ExposureMode = number;
             else if (key == "v4l2_shutter_time")
                 m_settings.v4l2ShutterTime = number;
-            else
+            else if (key == "v4l2_power_line_frequency")
                 m_settings.v4l2PowerLineFrequency = number;
+            else if (key == "v4l2_gain")
+                m_settings.v4l2Gain = number;
+            else
+                m_settings.v4l2Sharpness = number;
         } catch (...) {
             addError(InvalidValue, key + " must be an integer");
             return false;
@@ -857,6 +867,10 @@ bool Config::save()
         file << "v4l2_shutter_time=" << *m_settings.v4l2ShutterTime << "\n";
     if (m_settings.v4l2PowerLineFrequency)
         file << "v4l2_power_line_frequency=" << *m_settings.v4l2PowerLineFrequency << "\n";
+    if (m_settings.v4l2Gain)
+        file << "v4l2_gain=" << *m_settings.v4l2Gain << "\n";
+    if (m_settings.v4l2Sharpness)
+        file << "v4l2_sharpness=" << *m_settings.v4l2Sharpness << "\n";
 
     for (size_t i = 0; i < m_settings.presets.size(); ++i) {
         const auto &preset = m_settings.presets[i];

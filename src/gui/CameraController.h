@@ -70,6 +70,8 @@ public:
         int exposureMode = -1;
         int shutterTime = -1; // 100 microsecond units
         int powerLineFrequency = -1;
+        int gain = -1;
+        int sharpness = -1;
 
         // Status
         int zoomRatio;
@@ -148,7 +150,10 @@ public:
     bool setExposureMode(int mode);
     bool setShutterTime(int time);
     bool setPowerLineFrequency(int frequency);
+    bool setGain(int gain);
+    bool setSharpness(int sharpness);
     bool canSetShutterTime(int exposureMode) const;
+    bool canSetGain(int exposureMode) const;
 
     // Configuration
     bool loadConfig(std::vector<Config::ValidationError> &errors);
@@ -170,6 +175,8 @@ public:
     const std::vector<int>& getV4l2ExposureModes() const { return m_v4l2ExposureModes; }
     const std::vector<int>& getV4l2PowerLineFrequencies() const { return m_v4l2PowerLineFrequencies; }
     ParamRange getV4l2ShutterRange() const { return m_v4l2ShutterRange; }
+    ParamRange getV4l2GainRange() const { return m_v4l2GainRange; }
+    ParamRange getV4l2SharpnessRange() const { return m_v4l2SharpnessRange; }
 
 signals:
     void cameraConnected(const CameraInfo &info);
@@ -213,6 +220,8 @@ private:
     std::vector<int> m_v4l2ExposureModes;
     std::vector<int> m_v4l2PowerLineFrequencies;
     ParamRange m_v4l2ShutterRange;
+    ParamRange m_v4l2GainRange;
+    ParamRange m_v4l2SharpnessRange;
     int m_lastRequestedWhiteBalance;
     bool m_whiteBalanceFallbackActive;
     int m_fallbackWhiteBalanceMode;
@@ -224,8 +233,9 @@ private:
     void tryV4l2Fallback();
     void connectV4l2(const std::string &devicePath);
     void refreshV4l2ControlRanges();
-    void updateV4l2ExposureState();
-    void restoreV4l2ExposureSettings();
+    void updateV4l2ImageState();
+    void restoreV4l2ManualExposureSettings(const Config::CameraSettings &settings);
+    void restoreV4l2ImageSettings();
     void updateV4l2State();
 
     // Helper

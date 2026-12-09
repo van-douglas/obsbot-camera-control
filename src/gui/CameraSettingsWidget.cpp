@@ -5,6 +5,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QStringList>
 #include <algorithm>
 
@@ -68,34 +69,50 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     imageLayout->setContentsMargins(16, 16, 16, 16);
     imageLayout->setSpacing(10);
 
-    m_v4l2ExposureControls = new QWidget(imageGroupBox);
-    m_v4l2ExposureLayout = new QFormLayout(m_v4l2ExposureControls);
-    m_v4l2ExposureLayout->setContentsMargins(0, 0, 0, 0);
-    m_exposureModeCombo = new QComboBox(m_v4l2ExposureControls);
-    m_shutterTimeSpinBox = new QDoubleSpinBox(m_v4l2ExposureControls);
+    m_v4l2ImageControls = new QWidget(imageGroupBox);
+    m_v4l2ImageLayout = new QFormLayout(m_v4l2ImageControls);
+    m_v4l2ImageLayout->setContentsMargins(0, 0, 0, 0);
+    m_exposureModeCombo = new QComboBox(m_v4l2ImageControls);
+    m_shutterTimeSpinBox = new QDoubleSpinBox(m_v4l2ImageControls);
     m_shutterTimeSpinBox->setDecimals(1);
     m_shutterTimeSpinBox->setSuffix(tr(" ms"));
     m_shutterTimeSpinBox->setKeyboardTracking(false);
     m_shutterTimeSpinBox->setToolTip(tr("Set how long the sensor collects light for each frame."));
-    m_powerLineFrequencyCombo = new QComboBox(m_v4l2ExposureControls);
+    m_gainSpinBox = new QSpinBox(m_v4l2ImageControls);
+    m_gainSpinBox->setKeyboardTracking(false);
+    m_gainSpinBox->setToolTip(tr("Adjust sensor gain in Manual Exposure."));
+    m_powerLineFrequencyCombo = new QComboBox(m_v4l2ImageControls);
     m_powerLineFrequencyCombo->setToolTip(tr("Match the local power frequency to reduce flicker under artificial lighting."));
-    m_v4l2ExposureLayout->addRow(tr("Exposure"), m_exposureModeCombo);
-    m_v4l2ExposureLayout->addRow(tr("Shutter"), m_shutterTimeSpinBox);
-    m_v4l2ExposureLayout->addRow(tr("Anti-flicker"), m_powerLineFrequencyCombo);
-    imageLayout->addWidget(m_v4l2ExposureControls);
-    m_v4l2ExposureControls->hide();
+    m_sharpnessSpinBox = new QSpinBox(m_v4l2ImageControls);
+    m_sharpnessSpinBox->setKeyboardTracking(false);
+    m_sharpnessSpinBox->setToolTip(tr("Adjust how strongly the camera sharpens edges."));
+    m_v4l2ImageLayout->addRow(tr("Exposure"), m_exposureModeCombo);
+    m_v4l2ImageLayout->addRow(tr("Shutter"), m_shutterTimeSpinBox);
+    m_v4l2ImageLayout->addRow(tr("Gain"), m_gainSpinBox);
+    m_v4l2ImageLayout->addRow(tr("Anti-flicker"), m_powerLineFrequencyCombo);
+    m_v4l2ImageLayout->addRow(tr("Sharpness"), m_sharpnessSpinBox);
+    imageLayout->addWidget(m_v4l2ImageControls);
+    m_v4l2ImageControls->hide();
 
     connect(m_exposureModeCombo, &QComboBox::activated, this, [this](int index) {
         if (!m_controller->setExposureMode(m_exposureModeCombo->itemData(index).toInt()))
-            updateV4l2ExposureControls(m_controller->getCurrentState());
+            updateV4l2ImageControls(m_controller->getCurrentState());
     });
     connect(m_shutterTimeSpinBox, &QDoubleSpinBox::valueChanged, this, [this](double timeMs) {
         if (!m_controller->setShutterTime(qRound(timeMs * 10)))
-            updateV4l2ExposureControls(m_controller->getCurrentState());
+            updateV4l2ImageControls(m_controller->getCurrentState());
+    });
+    connect(m_gainSpinBox, &QSpinBox::valueChanged, this, [this](int gain) {
+        if (!m_controller->setGain(gain))
+            updateV4l2ImageControls(m_controller->getCurrentState());
     });
     connect(m_powerLineFrequencyCombo, &QComboBox::activated, this, [this](int index) {
         if (!m_controller->setPowerLineFrequency(m_powerLineFrequencyCombo->itemData(index).toInt()))
-            updateV4l2ExposureControls(m_controller->getCurrentState());
+            updateV4l2ImageControls(m_controller->getCurrentState());
+    });
+    connect(m_sharpnessSpinBox, &QSpinBox::valueChanged, this, [this](int sharpness) {
+        if (!m_controller->setSharpness(sharpness))
+            updateV4l2ImageControls(m_controller->getCurrentState());
     });
 
     // Brightness
@@ -326,7 +343,7 @@ void CameraSettingsWidget::onWhiteBalanceKelvinChanged(int value)
 void CameraSettingsWidget::updateFromState(const CameraController::CameraState &state)
 {
     applyControlRanges();
-    updateV4l2ExposureControls(state);
+    updateV4l2ImageControls(state);
 
     // Only update if state differs, not user-initiated, command timer expired, and not settling
     bool commandInFlight = m_commandTimer->isActive();
@@ -463,7 +480,7 @@ void CameraSettingsWidget::updateWhiteBalanceControls(int mode)
     m_whiteBalanceKelvinLabel->setEnabled(enableManual);
 }
 
-void CameraSettingsWidget::refreshV4l2ExposureControls()
+void CameraSettingsWidget::refreshV4l2ImageControls()
 {
     const QSignalBlocker exposureBlocker(m_exposureModeCombo);
     const QSignalBlocker shutterBlocker(m_shutterTimeSpinBox);
@@ -492,20 +509,36 @@ void CameraSettingsWidget::refreshV4l2ExposureControls()
     }
     m_shutterTimeSpinBox->setEnabled(false);
 
+    const auto setupSpinBox = [](QSpinBox *spinBox, const CameraController::ParamRange &range) {
+        if (!range.valid)
+            return;
+        const QSignalBlocker blocker(spinBox);
+        spinBox->setRange(range.min, range.max);
+        spinBox->setSingleStep(range.step);
+        spinBox->setValue(range.defaultValue);
+    };
+    const auto gainRange = m_controller->getV4l2GainRange();
+    const auto sharpnessRange = m_controller->getV4l2SharpnessRange();
+    setupSpinBox(m_gainSpinBox, gainRange);
+    setupSpinBox(m_sharpnessSpinBox, sharpnessRange);
+    m_gainSpinBox->setEnabled(false);
+
     const auto showField = [this](QWidget *field, bool visible) {
         field->setVisible(visible);
-        m_v4l2ExposureLayout->labelForField(field)->setVisible(visible);
+        m_v4l2ImageLayout->labelForField(field)->setVisible(visible);
     };
     showField(m_exposureModeCombo, m_exposureModeCombo->count() > 0);
     showField(m_shutterTimeSpinBox, hasShutter);
+    showField(m_gainSpinBox, gainRange.valid);
     showField(m_powerLineFrequencyCombo, m_powerLineFrequencyCombo->count() > 0);
-    m_v4l2ExposureControls->setVisible(m_exposureModeCombo->count() > 0 || hasShutter ||
-                                       m_powerLineFrequencyCombo->count() > 0);
+    showField(m_sharpnessSpinBox, sharpnessRange.valid);
+    m_v4l2ImageControls->setVisible(m_exposureModeCombo->count() > 0 || hasShutter || gainRange.valid ||
+                                   m_powerLineFrequencyCombo->count() > 0 || sharpnessRange.valid);
 }
 
-void CameraSettingsWidget::updateV4l2ExposureControls(const CameraController::CameraState &state)
+void CameraSettingsWidget::updateV4l2ImageControls(const CameraController::CameraState &state)
 {
-    if (m_v4l2ExposureControls->isHidden())
+    if (m_v4l2ImageControls->isHidden())
         return;
 
     const QSignalBlocker exposureBlocker(m_exposureModeCombo);
@@ -516,6 +549,16 @@ void CameraSettingsWidget::updateV4l2ExposureControls(const CameraController::Ca
     m_shutterTimeSpinBox->setEnabled(m_controller->canSetShutterTime(state.exposureMode));
     if (state.shutterTime > 0 && state.shutterTime != qRound(m_shutterTimeSpinBox->value() * 10))
         m_shutterTimeSpinBox->setValue(state.shutterTime / 10.0);
+
+    const auto updateSpinBox = [](QSpinBox *spinBox, int value) {
+        if (value >= 0 && spinBox->value() != value) {
+            const QSignalBlocker blocker(spinBox);
+            spinBox->setValue(value);
+        }
+    };
+    m_gainSpinBox->setEnabled(m_controller->canSetGain(state.exposureMode));
+    updateSpinBox(m_gainSpinBox, state.gain);
+    updateSpinBox(m_sharpnessSpinBox, state.sharpness);
 }
 
 void CameraSettingsWidget::setV4l2Mode(bool v4l2Only, bool hdrSupported)

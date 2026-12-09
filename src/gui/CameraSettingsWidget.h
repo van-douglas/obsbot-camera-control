@@ -13,6 +13,7 @@
 
 class QDoubleSpinBox;
 class QFormLayout;
+class QSpinBox;
 
 /**
  * @brief Advanced camera settings (HDR, FOV, Focus, etc.)
@@ -27,7 +28,7 @@ public:
 
     void updateFromState(const CameraController::CameraState &state);
     void setV4l2Mode(bool v4l2Only, bool hdrSupported);
-    void refreshV4l2ExposureControls();
+    void refreshV4l2ImageControls();
     void updateHDRAvailability(bool frameRateLimited, bool previewSettling);
 
     // Getters for current UI state
@@ -149,11 +150,13 @@ private:
     QComboBox *m_whiteBalanceComboBox;
     QSlider *m_whiteBalanceKelvinSlider;
     QLabel *m_whiteBalanceKelvinLabel;
-    QWidget *m_v4l2ExposureControls;
-    QFormLayout *m_v4l2ExposureLayout;
+    QWidget *m_v4l2ImageControls;
+    QFormLayout *m_v4l2ImageLayout;
     QComboBox *m_exposureModeCombo;
     QDoubleSpinBox *m_shutterTimeSpinBox;
+    QSpinBox *m_gainSpinBox;
     QComboBox *m_powerLineFrequencyCombo;
+    QSpinBox *m_sharpnessSpinBox;
 
     bool m_userInitiated;  // Track if change was user-initiated
     QTimer *m_commandTimer;  // Debounce timer for command completion
@@ -165,7 +168,7 @@ private:
     void applyControlRanges();
     void updateWhiteBalanceControls(int mode);
     void updateWhiteBalanceKelvinLabel(int value);
-    void updateV4l2ExposureControls(const CameraController::CameraState &state);
+    void updateV4l2ImageControls(const CameraController::CameraState &state);
 
     QGroupBox *m_advancedGroupBox;
 };
