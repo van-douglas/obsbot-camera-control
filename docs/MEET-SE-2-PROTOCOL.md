@@ -160,13 +160,19 @@ For exposure and anti-flicker, the app enumerates the actual V4L2 menu entries w
 
 A GUI test restored saved exposure settings at startup, switched Auto → Manual while retaining the manual shutter value, and changed shutter from 7.5 to 6.0 ms and anti-flicker from 50 to 60 Hz during direct 1080p100 preview. The camera reported both values after returning to 1080p60, and the test profile saved and reloaded them.
 
+### Gain and sharpness
+
+On USB revision `0x0510` at 1080p60 with HDR enabled, Linux accepted and read back gain in Auto, Aperture Priority and Manual Exposure. The driver reported gain as writable in all three modes. In Manual at a fixed 2.5 ms shutter, gain 1 → 16 → 1 changed the median frame luminance from 12.8 → 46.4 → 12.3 on an 8-bit scale. The image changed by less than one luminance level when comparing gains 1 and 128 in Auto or gains 1 and 16 in Aperture Priority after settling.
+
+Sharpness settings 0, 50 and 100 read back in Auto and Manual Exposure. With focus fixed, increasing sharpness from 0 to 100 raised the mean local luminance gradient from 3.66 to 6.99 in Auto and from 3.99 to 7.11 in Manual at 10 ms and gain 16. Returning sharpness to 0 brought both measurements near their starting values. Each measurement is the median of seven sampled frames. The test restored the original gain, sharpness, shutter, exposure mode and autofocus settings.
+
 ## Linux porting candidates
 
 These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
 
 | Feature | What is available today | What to test next |
 |---|---|---|
-| Basic image settings | The app exposes exposure mode, shutter, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. V4L2 also reports gain, sharpness, hue, backlight compensation and red/blue balance. | Expose the additional controls with ranges from `VIDIOC_QUERYCTRL`. Respect the auto/manual dependencies reported by the driver. |
+| Basic image settings | The app exposes exposure mode, shutter, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. Live tests verified the effect of manual gain and sharpness. V4L2 also reports hue, backlight compensation and red/blue balance. | Expose gain in Manual Exposure and sharpness with the range from `VIDIOC_QUERYCTRL`. Test the remaining controls in live preview. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
 | Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |
