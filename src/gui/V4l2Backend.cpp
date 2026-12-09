@@ -25,12 +25,30 @@ bool queryMeetSe2Extension(int fd, unsigned char request, MeetSe2ExtensionPayloa
     return ioctl(fd, UVCIOC_CTRL_QUERY, &query) == 0;
 }
 
-std::optional<bool> readMeetSe2HDR(int fd)
+V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
 {
     MeetSe2ExtensionPayload status{};
-    if (!queryMeetSe2Extension(fd, UVC_GET_CUR, status) || status[0] != 0x27 || status[6] > 1)
-        return std::nullopt;
-    return status[6] != 0;
+    if (!queryMeetSe2Extension(fd, UVC_GET_CUR, status) || status[0] != 0x27)
+        return {};
+
+    V4l2Backend::MeetSe2Controls controls;
+    if (status[6] <= 1)
+        controls.hdr = status[6] != 0;
+    if (status[0x18] == 0 && status[0x1c] == 0xff && status[0x20] == 0xff)
+        controls.framingMode = MeetSe2FramingMode::Group;
+    else if (status[0x18] == 1 && status[0x1c] == 0 && status[0x20] == 0x10)
+        controls.framingMode = MeetSe2FramingMode::CloseUp;
+    else if (status[0x18] == 1 && status[0x1c] == 1 && status[0x20] == 0x11)
+        controls.framingMode = MeetSe2FramingMode::UpperBody;
+
+    // The activity byte can read zero with a mode selected or stay nonzero after Off.
+    if (controls.framingMode)
+        controls.autoFraming = true;
+    else if (status[0x18] == 0 && status[0x1c] == 0 && status[0x20] == 0)
+        controls.autoFraming = false;
+    else if (status[0x11] == 0 || status[0x11] == 1 || status[0x11] == 3)
+        controls.autoFraming = status[0x11] != 0;
+    return controls;
 }
 
 } // namespace
@@ -127,17 +145,17 @@ std::string V4l2Backend::meetSe2UsbAddress(const std::string &devicePath)
     return path.str();
 }
 
-std::optional<bool> V4l2Backend::getMeetSe2HDR() const
+V4l2Backend::MeetSe2Controls V4l2Backend::getMeetSe2Controls() const
 {
     if (meetSe2UsbAddress(m_devicePath).empty())
-        return std::nullopt;
+        return {};
 
     const int fd = openDevice();
     if (fd < 0)
-        return std::nullopt;
-    const auto hdr = readMeetSe2HDR(fd);
+        return {};
+    const auto controls = readMeetSe2Controls(fd);
     ::close(fd);
-    return hdr;
+    return controls;
 }
 
 int V4l2Backend::setMeetSe2HDR(bool enabled) const
@@ -149,7 +167,7 @@ int V4l2Backend::setMeetSe2HDR(bool enabled) const
     if (fd < 0)
         return -errno;
 
-    const auto current = readMeetSe2HDR(fd);
+    const auto current = readMeetSe2Controls(fd).hdr;
     int result = 0;
     if (!current) {
         result = -EIO;
@@ -158,9 +176,31 @@ int V4l2Backend::setMeetSe2HDR(bool enabled) const
         MeetSe2ExtensionPayload command{0x01, 0x01, static_cast<unsigned char>(enabled)};
         if (!queryMeetSe2Extension(fd, UVC_SET_CUR, command))
             result = -errno;
-        else if (readMeetSe2HDR(fd) != enabled)
+        else if (readMeetSe2Controls(fd).hdr != enabled)
             result = -EIO;
     }
+    ::close(fd);
+    return result;
+}
+
+int V4l2Backend::setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) const
+{
+    if (meetSe2UsbAddress(m_devicePath).empty())
+        return -ENODEV;
+
+    const int fd = openDevice();
+    if (fd < 0)
+        return -errno;
+
+    MeetSe2ExtensionPayload command{0x00, 0x01, 0x00};
+    if (mode) {
+        switch (*mode) {
+            case MeetSe2FramingMode::Group: command = {0x0d, 0x02, 0x00, 0xff}; break;
+            case MeetSe2FramingMode::CloseUp: command = {0x0d, 0x02, 0x01, 0x00}; break;
+            case MeetSe2FramingMode::UpperBody: command = {0x0d, 0x02, 0x01, 0x01}; break;
+        }
+    }
+    const int result = queryMeetSe2Extension(fd, UVC_SET_CUR, command) ? 0 : -errno;
     ::close(fd);
     return result;
 }

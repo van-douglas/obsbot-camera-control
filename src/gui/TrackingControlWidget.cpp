@@ -34,6 +34,24 @@ TrackingControlWidget::TrackingControlWidget(CameraController *controller, QWidg
     connect(m_trackingCheckBox, &QCheckBox::toggled, this, &TrackingControlWidget::onTrackingToggled);
     groupLayout->addWidget(m_trackingCheckBox);
 
+    m_meetSe2FramingRow = new QWidget(m_trackingGroupBox);
+    auto *framingLayout = new QHBoxLayout(m_meetSe2FramingRow);
+    framingLayout->setContentsMargins(0, 0, 0, 0);
+    auto *framingLabel = new QLabel(tr("Framing Mode"), m_meetSe2FramingRow);
+    m_meetSe2FramingCombo = new QComboBox(m_meetSe2FramingRow);
+    m_meetSe2FramingCombo->addItem(tr("Group"), static_cast<int>(MeetSe2FramingMode::Group));
+    m_meetSe2FramingCombo->addItem(tr("Single Close-Up"), static_cast<int>(MeetSe2FramingMode::CloseUp));
+    m_meetSe2FramingCombo->addItem(tr("Upper Body"), static_cast<int>(MeetSe2FramingMode::UpperBody));
+    framingLabel->setBuddy(m_meetSe2FramingCombo);
+    framingLayout->addWidget(framingLabel);
+    framingLayout->addWidget(m_meetSe2FramingCombo, 1);
+    groupLayout->addWidget(m_meetSe2FramingRow);
+    m_meetSe2FramingRow->hide();
+    connect(m_meetSe2FramingCombo, &QComboBox::activated, this, [this]() {
+        if (!m_controller->setMeetSe2FramingMode(meetSe2FramingMode()))
+            setMeetSe2FramingMode(m_controller->getCurrentState().meetSe2FramingMode);
+    });
+
     // Advanced controls container (Tiny 2 family)
     m_advancedContainer = new QWidget(this);
     QVBoxLayout *advancedLayout = new QVBoxLayout(m_advancedContainer);
@@ -210,6 +228,17 @@ void TrackingControlWidget::setAiMode(int mode)
     updateTiny2Visibility();
 }
 
+void TrackingControlWidget::setMeetSe2FramingMode(MeetSe2FramingMode mode)
+{
+    QSignalBlocker blocker(m_meetSe2FramingCombo);
+    m_meetSe2FramingCombo->setCurrentIndex(m_meetSe2FramingCombo->findData(static_cast<int>(mode)));
+}
+
+MeetSe2FramingMode TrackingControlWidget::meetSe2FramingMode() const
+{
+    return static_cast<MeetSe2FramingMode>(m_meetSe2FramingCombo->currentData().toInt());
+}
+
 void TrackingControlWidget::setHumanSubMode(int subMode)
 {
     int idx = m_humanSubModeCombo->findData(subMode);
@@ -264,7 +293,12 @@ void TrackingControlWidget::onTrackingToggled(bool checked)
         m_controller->setAiMode(checked ? modeValue : Device::AiWorkModeNone, subMode);
     }
 
-    m_controller->enableAutoFraming(checked);
+    if (!m_controller->enableAutoFraming(checked) && m_controller->hasV4l2AutoFraming()) {
+        m_userInitiated = false;
+        setTrackingEnabled(m_controller->getCurrentState().autoFramingEnabled);
+        updatePTZControlsState();
+        return;
+    }
 
     // Update PTZ controls state (disable when auto-framing is on)
     updatePTZControlsState();
@@ -294,6 +328,8 @@ void TrackingControlWidget::updateFromState(const CameraController::CameraState 
     }
 
     if (!m_userInitiated && !commandInFlight && !isSettling) {
+        if (m_controller->hasV4l2AutoFraming())
+            setMeetSe2FramingMode(state.meetSe2FramingMode);
         updatePTZControlsState();
     }
 
@@ -567,9 +603,24 @@ void TrackingControlWidget::onAutoFocusToggled(bool checked)
     m_commandTimer->start(1000);
 }
 
-void TrackingControlWidget::setV4l2Mode(bool v4l2Only)
+void TrackingControlWidget::setV4l2Mode(bool v4l2Only, bool autoFramingSupported)
 {
-    m_trackingGroupBox->setVisible(!v4l2Only);
+    m_trackingGroupBox->setVisible(!v4l2Only || autoFramingSupported);
+    m_meetSe2FramingRow->setVisible(autoFramingSupported);
+}
+
+void TrackingControlWidget::updateAutoFramingAvailability(bool frameRateLimited, bool previewSettling)
+{
+    const bool enabled = !frameRateLimited && !previewSettling;
+    m_trackingCheckBox->setEnabled(enabled);
+    m_meetSe2FramingCombo->setEnabled(enabled);
+    QString tooltip;
+    if (frameRateLimited)
+        tooltip = tr("Select a standard preview format to change auto-framing.");
+    else if (previewSettling)
+        tooltip = tr("Wait for the camera to finish applying settings.");
+    m_trackingCheckBox->setToolTip(tooltip);
+    m_meetSe2FramingCombo->setToolTip(tooltip);
 }
 
 void TrackingControlWidget::setMirrored(bool mirrored)

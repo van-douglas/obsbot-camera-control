@@ -214,9 +214,12 @@ void CameraController::connectV4l2(const std::string &devicePath)
     m_cameraInfo.productType = -1;
     m_cameraInfo.connected = true;
 
-    const auto hdr = m_v4l2.getMeetSe2HDR();
-    m_v4l2HdrSupported = hdr.has_value();
-    m_currentState.hdrEnabled = hdr.value_or(false);
+    const auto controls = m_v4l2.getMeetSe2Controls();
+    m_v4l2HdrSupported = controls.hdr.has_value();
+    m_v4l2AutoFramingSupported = controls.autoFraming.has_value();
+    m_currentState.hdrEnabled = controls.hdr.value_or(false);
+    m_currentState.autoFramingEnabled = controls.autoFraming.value_or(false);
+    m_currentState.meetSe2FramingMode = controls.framingMode.value_or(m_config.getSettings().meetSe2FramingMode);
     refreshV4l2ControlRanges();
 
     m_v4l2.setWhiteBalanceAuto(false);
@@ -247,9 +250,16 @@ void CameraController::updateV4l2State()
     if (!m_v4l2.isOpen())
         return;
 
-    if (m_v4l2HdrSupported) {
-        if (const auto hdr = m_v4l2.getMeetSe2HDR())
-            m_currentState.hdrEnabled = *hdr;
+    if (m_v4l2HdrSupported || m_v4l2AutoFramingSupported) {
+        const auto controls = m_v4l2.getMeetSe2Controls();
+        if (m_v4l2HdrSupported && controls.hdr)
+            m_currentState.hdrEnabled = *controls.hdr;
+        if (m_v4l2AutoFramingSupported && m_v4l2AutoFramingSettle.hasExpired()) {
+            if (controls.autoFraming)
+                m_currentState.autoFramingEnabled = *controls.autoFraming;
+            if (controls.framingMode)
+                m_currentState.meetSe2FramingMode = *controls.framingMode;
+        }
     }
 
     m_currentState.brightness = m_v4l2.getBrightness();
@@ -270,9 +280,9 @@ void CameraController::updateV4l2State()
     auto panRange = m_v4l2.getPanRange();
     auto tiltRange = m_v4l2.getTiltRange();
     if (panRange.valid && panRange.max != 0)
-        m_currentState.pan = static_cast<double>(m_v4l2.getPanAbsolute()) / panRange.max;
+        m_currentState.pan = qBound(-1.0, static_cast<double>(m_v4l2.getPanAbsolute()) / panRange.max, 1.0);
     if (tiltRange.valid && tiltRange.max != 0)
-        m_currentState.tilt = static_cast<double>(m_v4l2.getTiltAbsolute()) / tiltRange.max;
+        m_currentState.tilt = qBound(-1.0, static_cast<double>(m_v4l2.getTiltAbsolute()) / tiltRange.max, 1.0);
 
     m_currentState.autoFocusEnabled = m_v4l2.getAutoFocus();
     m_currentState.manualFocusValue = m_v4l2.getFocusAbsolute();
@@ -291,6 +301,8 @@ void CameraController::disconnectFromCamera()
             m_v4l2.close();
             m_v4l2Only = false;
             m_v4l2HdrSupported = false;
+            m_v4l2AutoFramingSupported = false;
+            m_v4l2AutoFramingSettle = QDeadlineTimer();
         } else {
             m_device.reset();
         }
@@ -342,7 +354,16 @@ bool CameraController::hasTiny2Capabilities() const
 
 bool CameraController::enableAutoFraming(bool enabled)
 {
-    if (!m_connected || m_v4l2Only) return false;
+    if (!m_connected) return false;
+
+    if (m_v4l2Only) {
+        if (!m_v4l2AutoFramingSupported)
+            return false;
+        if (m_currentState.autoFramingEnabled == enabled)
+            return true;
+
+        return setV4l2AutoFraming(enabled, m_currentState.meetSe2FramingMode);
+    }
 
     if (enabled) {
         // Step 1: Set MediaMode to AutoFrame
@@ -378,6 +399,60 @@ bool CameraController::enableAutoFraming(bool enabled)
         }
         return success;
     }
+}
+
+void CameraController::reapplyV4l2AutoFraming()
+{
+    if (hasV4l2AutoFraming())
+        setV4l2AutoFraming(m_currentState.autoFramingEnabled, m_currentState.meetSe2FramingMode);
+}
+
+bool CameraController::setMeetSe2FramingMode(MeetSe2FramingMode mode)
+{
+    if (!hasV4l2AutoFraming() || !applyAutoFraming(m_currentState.autoFramingEnabled, mode))
+        return false;
+
+    auto settings = m_config.getSettings();
+    settings.meetSe2FramingMode = mode;
+    m_config.setSettings(settings);
+    return true;
+}
+
+bool CameraController::applyAutoFraming(bool enabled, MeetSe2FramingMode mode)
+{
+    if (!hasV4l2AutoFraming())
+        return enableAutoFraming(enabled);
+
+    if (m_currentState.autoFramingEnabled != enabled ||
+        (enabled && m_currentState.meetSe2FramingMode != mode))
+        return setV4l2AutoFraming(enabled, mode);
+
+    if (m_currentState.meetSe2FramingMode != mode) {
+        m_currentState.meetSe2FramingMode = mode;
+        m_cachedState.meetSe2FramingMode = mode;
+        emit stateChanged(m_currentState);
+    }
+    return true;
+}
+
+bool CameraController::setV4l2AutoFraming(bool enabled, MeetSe2FramingMode mode)
+{
+    const QString description = enabled ? tr("Set Auto-Framing Mode") : tr("Disable Auto-Framing");
+    const auto requested = enabled ? std::optional<MeetSe2FramingMode>(mode) : std::nullopt;
+    if (!executeCommand(description, [this, requested]() {
+        return m_v4l2.setMeetSe2AutoFraming(requested);
+    })) {
+        return false;
+    }
+
+    // The Meet SE 2 can keep reporting its old framing state for up to three seconds.
+    m_v4l2AutoFramingSettle.setRemainingTime(3500);
+    m_currentState.autoFramingEnabled = enabled;
+    m_cachedState.autoFramingEnabled = enabled;
+    m_currentState.meetSe2FramingMode = mode;
+    m_cachedState.meetSe2FramingMode = mode;
+    emit stateChanged(m_currentState);
+    return true;
 }
 
 bool CameraController::setAiMode(int mode, int subMode)
@@ -451,6 +526,8 @@ bool CameraController::setAudioAutoGain(bool enabled)
 bool CameraController::setPanTilt(double pan, double tilt)
 {
     if (!m_connected) return false;
+    if (hasV4l2AutoFraming() && m_currentState.autoFramingEnabled)
+        return false;
 
     pan = qBound(-1.0, pan, 1.0);
     tilt = qBound(-1.0, tilt, 1.0);
@@ -492,6 +569,8 @@ bool CameraController::adjustTilt(double delta)
 bool CameraController::setZoom(double zoom)
 {
     if (!m_connected) return false;
+    if (hasV4l2AutoFraming() && m_currentState.autoFramingEnabled)
+        return false;
 
     zoom = qBound(1.0, zoom, 2.0);
 
@@ -898,7 +977,7 @@ void CameraController::applyConfigToCamera()
     m_currentState.saturationAuto = settings.saturationAuto;
 
     // Apply all settings to the camera
-    enableAutoFraming(settings.faceTracking);
+    applyAutoFraming(settings.faceTracking, settings.meetSe2FramingMode);
     setHDR(settings.hdr);
     setFOV(settings.fov);
     setFaceAE(settings.faceAE);
@@ -948,13 +1027,12 @@ void CameraController::applyCurrentStateToCamera(const CameraState &uiState)
     beginSettling(3500);
 
     // Apply the current UI state to camera (respects user changes)
-    const bool framingOn = enableAutoFraming(uiState.autoFramingEnabled)
+    const bool framingOn = applyAutoFraming(uiState.autoFramingEnabled, uiState.meetSe2FramingMode)
                            && uiState.autoFramingEnabled;
 
-    // Focus is not part of the UI state, so restore it from config. Turning
-    // auto-framing on already switched to auto focus; in V4L2 mode or when
-    // that failed, nothing did.
-    if (!framingOn) {
+    // Focus is not part of the UI state, so restore it from config.
+    // SDK auto-framing switches to auto focus. V4L2 framing leaves focus alone.
+    if (!framingOn || m_v4l2Only) {
         int focus = m_config.getSettings().focus;
         if (focus >= 0) {
             setFocusAbsolute(focus, false);
@@ -993,13 +1071,15 @@ void CameraController::saveCurrentStateToConfig()
 
     // Update only camera-related settings from current state
     settings.faceTracking = m_currentState.autoFramingEnabled;
+    if (hasV4l2AutoFraming())
+        settings.meetSe2FramingMode = m_currentState.meetSe2FramingMode;
     settings.hdr = m_currentState.hdrEnabled;
     settings.fov = m_currentState.fovMode;
     settings.faceAE = m_currentState.faceAEEnabled;
     settings.faceFocus = m_currentState.faceFocusEnabled;
     settings.zoom = qBound(1.0, m_currentState.zoom, 2.0);
-    settings.pan = m_currentState.pan;
-    settings.tilt = m_currentState.tilt;
+    settings.pan = qBound(-1.0, m_currentState.pan, 1.0);
+    settings.tilt = qBound(-1.0, m_currentState.tilt, 1.0);
     settings.aiMode = m_currentState.aiMode;
     settings.aiSubMode = m_currentState.aiSubMode;
     settings.autoZoom = m_currentState.autoZoomEnabled;

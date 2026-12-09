@@ -32,6 +32,7 @@ void Config::setDefaults()
     // AI / Tracking defaults
     m_settings.aiMode = 0;            // AiWorkModeNone
     m_settings.aiSubMode = 0;         // AiSubModeNormal
+    m_settings.meetSe2FramingMode = MeetSe2FramingMode::UpperBody;
     m_settings.autoZoom = false;
     m_settings.trackSpeed = 2;        // AiTrackSpeedStandard
 
@@ -181,6 +182,7 @@ bool Config::load(std::vector<ValidationError> &errors)
     const std::unordered_set<std::string> optionalKeys = {
         "ai_mode",
         "ai_sub_mode",
+        "meet_se2_framing_mode",
         "auto_zoom",
         "track_speed",
         "audio_auto_gain",
@@ -322,6 +324,17 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
     if (key == "face_tracking") {
         if (!parseBool(value, m_settings.faceTracking)) {
             addError(InvalidValue, "face_tracking must be true/false or enabled/disabled");
+            return false;
+        }
+    } else if (key == "meet_se2_framing_mode") {
+        if (value == "group")
+            m_settings.meetSe2FramingMode = MeetSe2FramingMode::Group;
+        else if (value == "close_up")
+            m_settings.meetSe2FramingMode = MeetSe2FramingMode::CloseUp;
+        else if (value == "upper_body")
+            m_settings.meetSe2FramingMode = MeetSe2FramingMode::UpperBody;
+        else {
+            addError(InvalidValue, "meet_se2_framing_mode must be group, close_up, or upper_body");
             return false;
         }
     } else if (key == "hdr") {
@@ -732,6 +745,15 @@ bool Config::save()
 
     file << "# Enable automatic face tracking\n";
     file << "face_tracking=" << (m_settings.faceTracking ? "enabled" : "disabled") << "\n\n";
+
+    file << "# Meet SE 2 auto-framing mode (group/close_up/upper_body)\n";
+    file << "meet_se2_framing_mode=";
+    switch (m_settings.meetSe2FramingMode) {
+        case MeetSe2FramingMode::Group: file << "group"; break;
+        case MeetSe2FramingMode::CloseUp: file << "close_up"; break;
+        case MeetSe2FramingMode::UpperBody: file << "upper_body"; break;
+    }
+    file << "\n\n";
 
     file << "# High Dynamic Range\n";
     file << "hdr=" << (m_settings.hdr ? "enabled" : "disabled") << "\n\n";

@@ -81,7 +81,8 @@ private:
     void attachPreviewToPanel();
     void updatePreviewControls();
     void onPreviewStateChanged(bool enabled);
-    void updateHdrAvailability();
+    void updateMeetSe2ControlAvailability();
+    void finishMeetSe2PreviewSettling();
     void updateStatusBanner(bool connected);
     QString currentVirtualCameraDevicePath() const;
     void updateVirtualCameraAvailability(const QString &devicePath);
@@ -135,8 +136,9 @@ private:
 
     // Status timer
     QTimer *m_statusTimer;
-    QTimer m_hdrSettleTimer;
-    bool m_hdrFastPreviewActive = false;
+    QTimer m_meetSe2PreviewSettleTimer;
+    bool m_meetSe2FastPreviewActive = false;
+    bool m_meetSe2FramingNeedsRestore = false;
 
     // Track preview state before minimize
     bool m_previewStateBeforeMinimize;

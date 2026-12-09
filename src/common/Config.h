@@ -5,6 +5,7 @@
 #include <map>
 #include <vector>
 #include <array>
+#include "MeetSe2FramingMode.h"
 
 /**
  * @brief Configuration manager for OBSBOT camera settings
@@ -50,6 +51,7 @@ public:
         // AI / Tracking
         int aiMode;           // Device::AiWorkModeType
         int aiSubMode;        // Device::AiSubModeType
+        MeetSe2FramingMode meetSe2FramingMode = MeetSe2FramingMode::UpperBody;
         bool autoZoom;        // Enable adaptive auto zoom
         int trackSpeed;       // Device::AiTrackSpeedType
 

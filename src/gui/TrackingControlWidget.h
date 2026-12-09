@@ -27,7 +27,10 @@ public:
     explicit TrackingControlWidget(CameraController *controller, QWidget *parent = nullptr);
 
     void updateFromState(const CameraController::CameraState &state);
-    void setV4l2Mode(bool v4l2Only);
+    void setV4l2Mode(bool v4l2Only, bool autoFramingSupported);
+    void updateAutoFramingAvailability(bool frameRateLimited, bool previewSettling);
+    void setMeetSe2FramingMode(MeetSe2FramingMode mode);
+    MeetSe2FramingMode meetSe2FramingMode() const;
     bool isTrackingEnabled() const { return m_trackingCheckBox->isChecked(); }
     void setTrackingEnabled(bool enabled) {
         m_trackingCheckBox->blockSignals(true);
@@ -67,6 +70,8 @@ private slots:
 private:
     CameraController *m_controller;
     QCheckBox *m_trackingCheckBox;
+    QWidget *m_meetSe2FramingRow;
+    QComboBox *m_meetSe2FramingCombo;
     QComboBox *m_modeCombo;
     QComboBox *m_humanSubModeCombo;
     QCheckBox *m_autoZoomCheckBox;

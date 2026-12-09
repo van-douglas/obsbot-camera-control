@@ -54,7 +54,7 @@ The VideoControl interface exposes Extension Unit 2 with GUID `9a1e7291-6843-468
 | Selector | Observed traffic or queries | Status |
 |---|---|---|
 | `0x02` | Framed 60-byte writes, plus reads | Header layout and CRC verified against 100 outbound captures. Command meanings still require action-specific captures. |
-| `0x06` | 60-byte status reads and unframed 60-byte writes | HDR writes and readback were verified on Linux. An earlier Windows write starting `12 01 01` remains unattributed. |
+| `0x06` | 60-byte status reads and unframed 60-byte writes | HDR and AI auto-framing writes and readback were verified on Linux. An earlier Windows write starting `12 01 01` remains unattributed. |
 | `0x01`, `0x03`–`0x05`, `0x07` | Linux length and capability queries | No Meet SE 2 feature mapping verified. |
 
 All 100 framed writes on selector `0x02` in this capture had the following header. This is a specification for the observed header-only form.
@@ -78,6 +78,27 @@ For Extension Unit `0x02`, selector `0x06`, send `SET_CUR` with a 60-byte payloa
 Read the same selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The verified status block starts with `0x27`. Byte offset `0x06` is `0x00` for Off or `0x01` for On. On the Meet SE 2, readback followed Off → On → Off during live 1080p/60 capture. The setting also remained On in the status block during a separate 100 fps stream test. This confirms the stored setting, and OBSBOT specifies HDR output only at 60 fps or below. The GUI preserves the setting and disables its HDR toggle during 100 fps preview. [Related-model command reference](https://github.com/Domatix/obsbot-control/blob/main/docs/PROTOCOL.md) · [OBSBOT HDR and frame-rate note](https://www.obsbot.com/news/meet-se-2-launch)
 
 Switching straight from 100 fps to 60 fps and toggling HDR during stream startup produced a USB protocol error and a device disconnect on the test unit. Waiting for the 60 fps stream to settle allowed the toggle to succeed. The GUI holds the HDR switch for two seconds after releasing 100 fps or starting the returning standard preview.
+
+### Verified AI auto-framing control
+
+OBSBOT Center sends a 60-byte `SET_CUR` to Extension Unit `0x02`, selector `0x06`. Byte 0 is the opcode and byte 1 is the argument length. The setup packet uses `bmRequestType=0x21`, `bRequest=0x01`, `wValue=0x0600`, `wIndex=0x0200`, and `wLength=60`. Zero-fill the payload after the listed prefix.
+
+| OBSBOT Center setting | Payload prefix | Active status at offsets `0x18`, `0x1c`, `0x20` |
+|---|---|---|
+| Off | `00 01 00` | `00 00 00` |
+| Group | `0d 02 00 ff` | `00 ff ff` |
+| Single Close-Up (landscape) | `0d 02 01 00` | `01 00 10` |
+| Upper Body | `0d 02 01 01` | `01 01 11` |
+
+The initial toggle capture saw `00 01 02` for On while OBSBOT Center showed Group. The mode-specific `0d` commands each enable framing and select the requested mode with a single write. Linux confirmed all three commands and their readback during live 1080p60. The app uses a mode-specific command when the checkbox is enabled or the selected mode changes while framing is on. A selection made while framing is off is saved as a preference.
+
+Read the selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The 60-byte status block starts with `0x27`. The mode bytes in the table distinguish Off and the three selections. Status offset `0x11` can read `0x00` with framing configured or remain `0x01` after the mode bytes show Off. It can also alternate between `0x01` and `0x03` during framing. Use the mode bytes first when synchronizing the checkbox. Tested mode changes at 1080p60 left HDR enabled. [Linux implementation](../src/gui/V4l2Backend.cpp)
+
+The camera reported its existing On setting while switching to direct 1080p100 preview and continued reporting On after an Off write. On return to 1080p60, resending the current mode before changing it restored the toggle without a USB reset. The GUI disables the toggle during direct 100 fps capture, reapplies the current framing setting once a standard preview has settled, and allows another change after the camera has had time to apply it.
+
+A GUI test applied a saved Group selection on startup, confirmed readback for all three selections, and kept Upper Body through a 60 → 100 → 60 fps transition. It also saved and reloaded Group as the preferred mode with framing off and then enabled it again. The camera remained attached at the same USB address.
+
+In the Linux 1080p60 reproduction, Group cropped in and the user reported that the crop did not follow their movement. The status byte stayed at `0x03` outside an explicit Off → On toggle, which accounted for the only host writes in that capture. The user then selected Upper Body in OBSBOT Center and confirmed the crop followed their movement. Status readback establishes which mode the camera is using. Visible subject tracking requires a live preview check.
 
 ## Standard V4L2 controls
 
@@ -106,7 +127,7 @@ These are gaps in this app's Meet SE 2 support. Some have standard Linux control
 | Feature | What is available today | What to test next |
 |---|---|---|
 | Basic image settings | V4L2 reports exposure mode and shutter, gain, anti-flicker, sharpness, hue, backlight compensation and red/blue balance. The app already uses V4L2 for focus, digital PTZ, brightness, contrast, saturation and white balance. | Expose the additional controls with ranges from `VIDIOC_QUERYCTRL`. Respect the auto/manual dependencies reported by the driver. |
-| AI auto-framing | No Meet SE 2 switch or framing-mode selector in the Linux app. OBSBOT documents group and individual framing options. | Capture Off → On → Off, then compare group and individual modes. Check both readback and actual framing. |
+| AI auto-framing modes | The Linux app supports Group, Single Close-Up, and Upper Body. OBSBOT also lists Single Body in portrait orientation. | Capture the portrait-only Single Body mode separately and verify the status and visible framing. |
 | Gesture configuration | The camera supports gesture actions. The Linux app has no Meet SE 2 controls for enabling or configuring them. | Capture framing lock and gesture zoom switches individually and exercise each gesture. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | OBSBOT documents landscape, portrait and upside-down modes. The app can mirror its own preview. | Check automatic rotation first, then capture any explicit orientation or mirror setting offered in Center. Verify the change in a second capture app. |

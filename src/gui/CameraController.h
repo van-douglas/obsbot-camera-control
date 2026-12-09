@@ -2,6 +2,7 @@
 #define CAMERACONTROLLER_H
 
 #include <QObject>
+#include <QDeadlineTimer>
 #include <QTimer>
 #include <QMap>
 #include <memory>
@@ -33,6 +34,7 @@ public:
     struct CameraState {
         // Tracking
         bool autoFramingEnabled;
+        MeetSe2FramingMode meetSe2FramingMode = MeetSe2FramingMode::UpperBody;
         int aiMode;
         int aiSubMode;
         bool autoZoomEnabled;
@@ -82,6 +84,9 @@ public:
     bool isConnected() const { return m_connected; }
     bool isV4l2Only() const { return m_v4l2Only; }
     bool hasV4l2HDR() const { return m_connected && m_v4l2Only && m_v4l2HdrSupported; }
+    bool hasV4l2AutoFraming() const { return m_connected && m_v4l2Only && m_v4l2AutoFramingSupported; }
+    bool isV4l2AutoFramingSettling() const { return !m_v4l2AutoFramingSettle.hasExpired(); }
+    void reapplyV4l2AutoFraming();
     CameraInfo getCameraInfo() const { return m_cameraInfo; }
     void connectToCamera();
     void connectToCamera(const QString &devicePath);
@@ -98,6 +103,7 @@ public:
 
     // Tracking controls
     bool enableAutoFraming(bool enabled);
+    bool setMeetSe2FramingMode(MeetSe2FramingMode mode);
     bool setAiMode(int mode, int subMode);
     bool setAutoZoom(bool enabled);
     bool setTrackSpeed(int speedMode);
@@ -158,6 +164,8 @@ private:
     QString m_selectedDevicePath;
     bool m_v4l2Only = false;
     bool m_v4l2HdrSupported = false;
+    bool m_v4l2AutoFramingSupported = false;
+    QDeadlineTimer m_v4l2AutoFramingSettle;
     V4l2Backend m_v4l2;
     QTimer *m_v4l2ScanTimer = nullptr;
     QTimer *m_sdkGraceTimer = nullptr;  // Waits for async SDK detection before V4L2 fallback
@@ -189,6 +197,8 @@ private:
 
     // Helper
     bool executeCommand(const QString &description, std::function<int32_t()> command);
+    bool applyAutoFraming(bool enabled, MeetSe2FramingMode mode);
+    bool setV4l2AutoFraming(bool enabled, MeetSe2FramingMode mode);
     void updateState();
     void saveCurrentStateToConfig();  // Update config with current camera state
     void refreshControlRanges();

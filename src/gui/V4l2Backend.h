@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <linux/videodev2.h>
+#include "MeetSe2FramingMode.h"
 
 class V4l2Backend
 {
@@ -71,8 +72,15 @@ public:
     bool setFocusAbsolute(int value);
     int getFocusAbsolute();
 
-    std::optional<bool> getMeetSe2HDR() const;
+    struct MeetSe2Controls {
+        std::optional<bool> hdr;
+        std::optional<bool> autoFraming;
+        std::optional<MeetSe2FramingMode> framingMode;
+    };
+
+    MeetSe2Controls getMeetSe2Controls() const;
     int setMeetSe2HDR(bool enabled) const;
+    int setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) const;
 
 private:
     bool m_configured = false;

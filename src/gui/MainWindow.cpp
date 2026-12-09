@@ -182,9 +182,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_virtualCameraStreamer, &VirtualCameraStreamer::errorOccurred,
             this, &MainWindow::onVirtualCameraError);
 
-    m_hdrSettleTimer.setSingleShot(true);
-    m_hdrSettleTimer.setInterval(2000);
-    connect(&m_hdrSettleTimer, &QTimer::timeout, this, &MainWindow::updateHdrAvailability);
+    m_meetSe2PreviewSettleTimer.setSingleShot(true);
+    m_meetSe2PreviewSettleTimer.setInterval(2000);
+    connect(&m_meetSe2PreviewSettleTimer, &QTimer::timeout, this, &MainWindow::finishMeetSe2PreviewSettling);
 
     setupUI();
     setupTrayIcon();
@@ -936,20 +936,41 @@ void MainWindow::updatePreviewControls()
 
 void MainWindow::onPreviewStateChanged(bool enabled)
 {
-    const bool fastPreview = m_controller->hasV4l2HDR() && m_previewWidget->is100FpsPreviewActive();
-    if (!fastPreview && (m_hdrFastPreviewActive || (enabled && m_hdrSettleTimer.isActive()))) {
+    const bool hasAutoFraming = m_controller->hasV4l2AutoFraming();
+    const bool meetSe2 = m_controller->hasV4l2HDR() || hasAutoFraming;
+    const bool fastPreview = meetSe2 && m_previewWidget->is100FpsPreviewActive();
+    if (fastPreview && hasAutoFraming)
+        m_meetSe2FramingNeedsRestore = true;
+    if (!fastPreview && (m_meetSe2FastPreviewActive || (enabled && m_meetSe2PreviewSettleTimer.isActive()))) {
         // The Meet SE 2 can disconnect if HDR is changed while it reopens at 60 fps.
-        m_hdrSettleTimer.start();
+        m_meetSe2PreviewSettleTimer.start();
     }
-    m_hdrFastPreviewActive = fastPreview;
-    updateHdrAvailability();
+    m_meetSe2FastPreviewActive = fastPreview;
+    updateMeetSe2ControlAvailability();
 }
 
-void MainWindow::updateHdrAvailability()
+void MainWindow::updateMeetSe2ControlAvailability()
 {
-    const bool meetSe2 = m_controller->hasV4l2HDR();
-    m_settingsWidget->updateHDRAvailability(meetSe2 && m_previewWidget->is100FpsPreviewActive(),
-                                           meetSe2 && m_hdrSettleTimer.isActive());
+    const bool fastPreview = m_previewWidget->is100FpsPreviewActive();
+    const bool settling = m_meetSe2PreviewSettleTimer.isActive();
+    const bool hasHdr = m_controller->hasV4l2HDR();
+    const bool hasAutoFraming = m_controller->hasV4l2AutoFraming();
+    m_settingsWidget->updateHDRAvailability(hasHdr && fastPreview, hasHdr && settling);
+    const bool needsStandardPreview = fastPreview || (m_meetSe2FramingNeedsRestore && !m_previewWidget->isPreviewEnabled());
+    const bool framingSettling = settling || m_meetSe2FramingNeedsRestore || m_controller->isV4l2AutoFramingSettling();
+    m_trackingWidget->updateAutoFramingAvailability(hasAutoFraming && needsStandardPreview,
+                                                  hasAutoFraming && framingSettling);
+}
+
+void MainWindow::finishMeetSe2PreviewSettling()
+{
+    if (m_meetSe2FramingNeedsRestore && m_previewWidget->isPreviewEnabled() &&
+        !m_previewWidget->is100FpsPreviewActive()) {
+        // The camera may ignore a framing change after 100 fps until its current mode is sent again.
+        m_meetSe2FramingNeedsRestore = false;
+        m_controller->reapplyV4l2AutoFraming();
+    }
+    updateMeetSe2ControlAvailability();
 }
 
 void MainWindow::updateStatusBanner(bool connected)
@@ -1078,11 +1099,14 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
     m_cameraWarningLabel->setText("");
 
     bool v4l2Mode = m_controller->isV4l2Only();
-    m_trackingWidget->setV4l2Mode(v4l2Mode);
+    m_trackingWidget->setV4l2Mode(v4l2Mode, m_controller->hasV4l2AutoFraming());
     m_settingsWidget->setV4l2Mode(v4l2Mode, m_controller->hasV4l2HDR());
-    updateHdrAvailability();
+    updateMeetSe2ControlAvailability();
 
-    QTimer::singleShot(100, this, [this]() {
+    // The first V4L2 status update can replace the loaded checkbox value.
+    const bool requestedFraming = m_trackingWidget->isTrackingEnabled();
+    const auto requestedFramingMode = m_trackingWidget->meetSe2FramingMode();
+    QTimer::singleShot(100, this, [this, requestedFraming, requestedFramingMode]() {
         if (m_isCameraSwitch) {
             // Pull the new camera's actual state into the UI
             // without pushing the old camera's state back
@@ -1090,6 +1114,10 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
             onStateChanged(state);
             m_isCameraSwitch = false;
         } else {
+            if (m_controller->hasV4l2AutoFraming()) {
+                m_trackingWidget->setTrackingEnabled(requestedFraming);
+                m_trackingWidget->setMeetSe2FramingMode(requestedFramingMode);
+            }
             m_controller->applyCurrentStateToCamera(getUIState());
         }
     });
@@ -1109,7 +1137,8 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
 
 void MainWindow::onCameraDisconnected()
 {
-    updateHdrAvailability();
+    m_meetSe2FramingNeedsRestore = false;
+    updateMeetSe2ControlAvailability();
     m_isCameraSwitch = false;
     m_deviceInfoLabel->setText("❌ Camera Disconnected");
     updateStatusBanner(false);
@@ -1133,6 +1162,8 @@ void MainWindow::onStateChanged(const CameraController::CameraState &state)
     // Update all widgets with new state
     m_trackingWidget->updateFromState(state);
     m_settingsWidget->updateFromState(state);
+    if (m_controller->hasV4l2AutoFraming())
+        updateMeetSe2ControlAvailability();
 
     // Refit tab height — widget visibility may have changed (e.g. Tiny2 advanced controls)
     fitTabToCurrentPage();
@@ -1164,7 +1195,8 @@ void MainWindow::updateStatus()
     auto state = m_controller->getCurrentState();
 
     QStringList statusParts;
-    statusParts << QString("AI: %1").arg(state.aiMode == 0 ? "Off" : "On");
+    const bool aiEnabled = m_controller->hasV4l2AutoFraming() ? state.autoFramingEnabled : state.aiMode != 0;
+    statusParts << QString("AI: %1").arg(aiEnabled ? "On" : "Off");
     statusParts << QString("Zoom: %1%").arg(state.zoomRatio);
     const bool hdrLimited = m_controller->hasV4l2HDR() && m_previewWidget->is100FpsPreviewActive();
     statusParts << QString("HDR: %1").arg(state.hdrEnabled ? (hdrLimited ? "Paused" : "On") : "Off");
@@ -1266,6 +1298,7 @@ void MainWindow::loadConfiguration()
     // Initialize UI widgets from config
     auto settings = m_controller->getConfig().getSettings();
     m_trackingWidget->setTrackingEnabled(settings.faceTracking);
+    m_trackingWidget->setMeetSe2FramingMode(settings.meetSe2FramingMode);
     m_trackingWidget->setAiMode(settings.aiMode);
     m_trackingWidget->setHumanSubMode(settings.aiSubMode);
     m_trackingWidget->setAutoZoomEnabled(settings.autoZoom);
@@ -1403,6 +1436,7 @@ CameraController::CameraState MainWindow::getUIState() const
 
     // Get state from widgets
     state.autoFramingEnabled = m_trackingWidget->isTrackingEnabled();
+    state.meetSe2FramingMode = m_trackingWidget->meetSe2FramingMode();
     state.aiMode = m_trackingWidget->currentAiMode();
     state.aiSubMode = m_trackingWidget->currentHumanSubMode();
     state.autoZoomEnabled = m_trackingWidget->isAutoZoomEnabled();
@@ -1492,8 +1526,9 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 
 void MainWindow::onPreviewStarted()
 {
-    if (!m_previewWidget->is100FpsPreviewActive() && m_hdrSettleTimer.isActive())
-        m_hdrSettleTimer.start();
+    if (!m_previewWidget->is100FpsPreviewActive() &&
+        (m_meetSe2PreviewSettleTimer.isActive() || m_meetSe2FramingNeedsRestore))
+        m_meetSe2PreviewSettleTimer.start();
 
     m_cameraWarningLabel->setVisible(false);
     m_cameraWarningLabel->setText("");
