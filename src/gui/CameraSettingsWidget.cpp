@@ -23,12 +23,15 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
 
     // HDR
     m_hdrCheckBox = new QCheckBox("HDR (High Dynamic Range)", this);
+    m_hdrCheckBox->setEnabled(false);
     m_hdrCheckBox->setToolTip("Enhance image quality in high-contrast scenes");
     connect(m_hdrCheckBox, &QCheckBox::toggled, this, &CameraSettingsWidget::onHDRToggled);
     groupLayout->addWidget(m_hdrCheckBox);
 
     // FOV
-    QHBoxLayout *fovLayout = new QHBoxLayout();
+    m_fovRow = new QWidget(m_advancedGroupBox);
+    QHBoxLayout *fovLayout = new QHBoxLayout(m_fovRow);
+    fovLayout->setContentsMargins(0, 0, 0, 0);
     fovLayout->addWidget(new QLabel("Field of View:", this));
     m_fovComboBox = new QComboBox(this);
     m_fovComboBox->addItem("Wide (86°)", 0);
@@ -39,7 +42,7 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
             this, &CameraSettingsWidget::onFOVChanged);
     fovLayout->addWidget(m_fovComboBox);
     fovLayout->addStretch();
-    groupLayout->addLayout(fovLayout);
+    groupLayout->addWidget(m_fovRow);
 
     // Face AE
     m_faceAECheckBox = new QCheckBox("Face-based Auto Exposure", this);
@@ -146,7 +149,11 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
 void CameraSettingsWidget::onHDRToggled(bool checked)
 {
     m_userInitiated = true;
-    m_controller->setHDR(checked);
+    if (!m_controller->setHDR(checked) && m_controller->hasV4l2HDR()) {
+        m_userInitiated = false;
+        setHDREnabled(m_controller->getCurrentState().hdrEnabled);
+        return;
+    }
     m_commandTimer->start(1000);
 }
 
@@ -421,9 +428,23 @@ void CameraSettingsWidget::updateWhiteBalanceControls(int mode)
     m_whiteBalanceKelvinLabel->setEnabled(enableManual);
 }
 
-void CameraSettingsWidget::setV4l2Mode(bool v4l2Only)
+void CameraSettingsWidget::setV4l2Mode(bool v4l2Only, bool hdrSupported)
 {
-    m_advancedGroupBox->setVisible(!v4l2Only);
+    m_advancedGroupBox->setVisible(!v4l2Only || hdrSupported);
+    m_fovRow->setVisible(!v4l2Only);
+    m_faceAECheckBox->setVisible(!v4l2Only);
+    m_faceFocusCheckBox->setVisible(!v4l2Only);
+}
+
+void CameraSettingsWidget::updateHDRAvailability(bool frameRateLimited, bool previewSettling)
+{
+    m_hdrCheckBox->setEnabled(m_controller->isConnected() && !frameRateLimited && !previewSettling);
+    if (frameRateLimited)
+        m_hdrCheckBox->setToolTip(tr("Select a preview format at 60 fps or below to change HDR."));
+    else if (previewSettling)
+        m_hdrCheckBox->setToolTip(tr("Wait for the camera to finish switching formats."));
+    else
+        m_hdrCheckBox->setToolTip(tr("Enhance image quality in high-contrast scenes"));
 }
 
 void CameraSettingsWidget::updateWhiteBalanceKelvinLabel(int value)

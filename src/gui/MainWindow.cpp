@@ -182,6 +182,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_virtualCameraStreamer, &VirtualCameraStreamer::errorOccurred,
             this, &MainWindow::onVirtualCameraError);
 
+    m_hdrSettleTimer.setSingleShot(true);
+    m_hdrSettleTimer.setInterval(2000);
+    connect(&m_hdrSettleTimer, &QTimer::timeout, this, &MainWindow::updateHdrAvailability);
+
     setupUI();
     setupTrayIcon();
 
@@ -215,6 +219,7 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
+    m_previewWidget->disconnect(this);
     // Save config on exit
     if (m_controller->isConnected()) {
         m_controller->saveConfig();
@@ -555,6 +560,8 @@ void MainWindow::setupUI()
             this, &MainWindow::onPreviewStarted);
     connect(m_previewWidget, &CameraPreviewWidget::previewFailed,
             this, &MainWindow::onPreviewFailed);
+    connect(m_previewWidget, &CameraPreviewWidget::previewStateChanged,
+            this, &MainWindow::onPreviewStateChanged);
     connect(m_previewWidget, &CameraPreviewWidget::preferredFormatChanged,
             this, &MainWindow::onPreviewFormatChanged);
     connect(m_snapshotButton, &QPushButton::clicked, this, [this]() {
@@ -927,6 +934,24 @@ void MainWindow::updatePreviewControls()
     }
 }
 
+void MainWindow::onPreviewStateChanged(bool enabled)
+{
+    const bool fastPreview = m_controller->hasV4l2HDR() && m_previewWidget->is100FpsPreviewActive();
+    if (!fastPreview && (m_hdrFastPreviewActive || (enabled && m_hdrSettleTimer.isActive()))) {
+        // The Meet SE 2 can disconnect if HDR is changed while it reopens at 60 fps.
+        m_hdrSettleTimer.start();
+    }
+    m_hdrFastPreviewActive = fastPreview;
+    updateHdrAvailability();
+}
+
+void MainWindow::updateHdrAvailability()
+{
+    const bool meetSe2 = m_controller->hasV4l2HDR();
+    m_settingsWidget->updateHDRAvailability(meetSe2 && m_previewWidget->is100FpsPreviewActive(),
+                                           meetSe2 && m_hdrSettleTimer.isActive());
+}
+
 void MainWindow::updateStatusBanner(bool connected)
 {
     m_statusBanner->setProperty("state", connected ? "connected" : "disconnected");
@@ -1054,7 +1079,8 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
 
     bool v4l2Mode = m_controller->isV4l2Only();
     m_trackingWidget->setV4l2Mode(v4l2Mode);
-    m_settingsWidget->setV4l2Mode(v4l2Mode);
+    m_settingsWidget->setV4l2Mode(v4l2Mode, m_controller->hasV4l2HDR());
+    updateHdrAvailability();
 
     QTimer::singleShot(100, this, [this]() {
         if (m_isCameraSwitch) {
@@ -1083,6 +1109,7 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
 
 void MainWindow::onCameraDisconnected()
 {
+    updateHdrAvailability();
     m_isCameraSwitch = false;
     m_deviceInfoLabel->setText("❌ Camera Disconnected");
     updateStatusBanner(false);
@@ -1139,7 +1166,8 @@ void MainWindow::updateStatus()
     QStringList statusParts;
     statusParts << QString("AI: %1").arg(state.aiMode == 0 ? "Off" : "On");
     statusParts << QString("Zoom: %1%").arg(state.zoomRatio);
-    statusParts << QString("HDR: %1").arg(state.hdrEnabled ? "On" : "Off");
+    const bool hdrLimited = m_controller->hasV4l2HDR() && m_previewWidget->is100FpsPreviewActive();
+    statusParts << QString("HDR: %1").arg(state.hdrEnabled ? (hdrLimited ? "Paused" : "On") : "Off");
     statusParts << QString("Face AE: %1").arg(state.faceAEEnabled ? "On" : "Off");
     statusParts << QString("Focus: %1").arg(state.autoFocusEnabled ? "Auto" : "Manual");
 
@@ -1464,6 +1492,9 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 
 void MainWindow::onPreviewStarted()
 {
+    if (!m_previewWidget->is100FpsPreviewActive() && m_hdrSettleTimer.isActive())
+        m_hdrSettleTimer.start();
+
     m_cameraWarningLabel->setVisible(false);
     m_cameraWarningLabel->setText("");
 
@@ -1483,7 +1514,6 @@ void MainWindow::onPreviewStarted()
 
 void MainWindow::onPreviewFailed(const QString &error)
 {
-    Q_UNUSED(error);
     // Show warning when preview fails
     QString warningText = "⚠ Cannot open camera preview";
 
@@ -1496,8 +1526,8 @@ void MainWindow::onPreviewFailed(const QString &error)
     QString process = getProcessUsingCamera(failedDevice);
     if (!process.isEmpty()) {
         warningText += "\n(In use by: " + process + ")";
-    } else {
-        warningText += "\n(In use by another application)";
+    } else if (!error.isEmpty()) {
+        warningText += "\n" + error;
     }
 
     m_cameraWarningLabel->setText(warningText);

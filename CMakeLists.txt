@@ -37,6 +37,8 @@ add_executable(obsbot-gui
     src/gui/FilterPreviewWidget.h
     src/gui/CameraPreviewWidget.cpp
     src/gui/CameraPreviewWidget.h
+    src/gui/MeetSe2Preview.cpp
+    src/gui/MeetSe2Preview.h
     src/gui/VideoEffectsWidget.cpp
     src/gui/VideoEffectsWidget.h
     src/gui/VirtualCameraStreamer.cpp
@@ -78,11 +80,14 @@ add_executable(obsbot-cli
     src/cli/meet2_test.cpp
     src/common/Config.cpp
     src/common/Config.h
+    src/gui/V4l2Backend.cpp
+    src/gui/V4l2Backend.h
 )
 
 target_include_directories(obsbot-cli PRIVATE
     ${SDK_INCLUDE_DIR}
     ${CMAKE_SOURCE_DIR}/src/common
+    ${CMAKE_SOURCE_DIR}/src/gui
 )
 
 target_link_directories(obsbot-cli PRIVATE

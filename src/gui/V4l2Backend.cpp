@@ -3,8 +3,37 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <dirent.h>
+#include <array>
+#include <cerrno>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <linux/usb/video.h>
+#include <linux/uvcvideo.h>
 #include <linux/videodev2.h>
+
+namespace {
+
+using MeetSe2ExtensionPayload = std::array<unsigned char, 60>;
+
+bool queryMeetSe2Extension(int fd, unsigned char request, MeetSe2ExtensionPayload &data)
+{
+    // Meet SE 2 extension unit 2, status and settings selector 6.
+    uvc_xu_control_query query{2, 6, request, static_cast<uint16_t>(data.size()), data.data()};
+    return ioctl(fd, UVCIOC_CTRL_QUERY, &query) == 0;
+}
+
+std::optional<bool> readMeetSe2HDR(int fd)
+{
+    MeetSe2ExtensionPayload status{};
+    if (!queryMeetSe2Extension(fd, UVC_GET_CUR, status) || status[0] != 0x27 || status[6] > 1)
+        return std::nullopt;
+    return status[6] != 0;
+}
+
+} // namespace
 
 V4l2Backend::V4l2Backend() = default;
 
@@ -69,6 +98,71 @@ std::string V4l2Backend::findObsbotDevice()
     }
     closedir(dir);
     return {};
+}
+
+std::string V4l2Backend::meetSe2UsbAddress(const std::string &devicePath)
+{
+    namespace fs = std::filesystem;
+    std::error_code error;
+    const auto device = fs::canonical(devicePath, error).filename().string();
+    if (error || device.compare(0, 5, "video") != 0)
+        return {};
+
+    const auto usbPath = fs::path("/sys/class/video4linux") / device / "device" / "..";
+    std::string vendor, product;
+    std::ifstream(usbPath / "idVendor") >> vendor;
+    std::ifstream(usbPath / "idProduct") >> product;
+    if (vendor != "3564" || product != "ff09")
+        return {};
+
+    int bus = 0;
+    int address = 0;
+    std::ifstream(usbPath / "busnum") >> bus;
+    std::ifstream(usbPath / "devnum") >> address;
+    if (bus <= 0 || address <= 0)
+        return {};
+
+    std::ostringstream path;
+    path << std::setfill('0') << std::setw(3) << bus << '/' << std::setw(3) << address;
+    return path.str();
+}
+
+std::optional<bool> V4l2Backend::getMeetSe2HDR() const
+{
+    if (meetSe2UsbAddress(m_devicePath).empty())
+        return std::nullopt;
+
+    const int fd = openDevice();
+    if (fd < 0)
+        return std::nullopt;
+    const auto hdr = readMeetSe2HDR(fd);
+    ::close(fd);
+    return hdr;
+}
+
+int V4l2Backend::setMeetSe2HDR(bool enabled) const
+{
+    if (meetSe2UsbAddress(m_devicePath).empty())
+        return -ENODEV;
+
+    const int fd = openDevice();
+    if (fd < 0)
+        return -errno;
+
+    const auto current = readMeetSe2HDR(fd);
+    int result = 0;
+    if (!current) {
+        result = -EIO;
+    } else if (*current != enabled) {
+        // HDR opcode, one-byte payload, then the requested Off/On value.
+        MeetSe2ExtensionPayload command{0x01, 0x01, static_cast<unsigned char>(enabled)};
+        if (!queryMeetSe2Extension(fd, UVC_SET_CUR, command))
+            result = -errno;
+        else if (readMeetSe2HDR(fd) != enabled)
+            result = -EIO;
+    }
+    ::close(fd);
+    return result;
 }
 
 std::string V4l2Backend::cardName() const

@@ -7,6 +7,7 @@
 #include <QtMath>
 #include <QtGlobal>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -210,11 +211,12 @@ void FilterPreviewWidget::setVideoEffects(const VideoEffectsSettings &settings)
 void FilterPreviewWidget::updateVideoFrame(const QVideoFrame &frame)
 {
     QVideoFrame copy(frame);
-    if (!copy.isValid()) {
-        return;
-    }
+    if (copy.isValid())
+        updateImage(copy.toImage());
+}
 
-    QImage image = copy.toImage();
+void FilterPreviewWidget::updateImage(QImage image)
+{
     if (image.isNull()) {
         return;
     }
@@ -223,7 +225,7 @@ void FilterPreviewWidget::updateVideoFrame(const QVideoFrame &frame)
         image = image.convertToFormat(QImage::Format_RGBA8888);
     }
 
-    m_currentImage = image;
+    m_currentImage = std::move(image);
     m_textureDirty = true;
     m_emitPending = true;
     update();

@@ -79,6 +79,8 @@ The RNDIS modes strongly suggest the camera runs an embedded Linux stack with US
 
 ## UVC Extension Unit (Direct Hardware Probe)
 
+For Meet SE 2 measurements and its 100 fps USB streaming mode, see the [Meet SE 2 protocol and porting notes](MEET-SE-2-PROTOCOL.md).
+
 The OBSBOT Meet 2 exposes a vendor-specific UVC Extension Unit accessible without the SDK:
 
 ```

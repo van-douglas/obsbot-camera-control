@@ -23,7 +23,8 @@ public:
     explicit CameraSettingsWidget(CameraController *controller, QWidget *parent = nullptr);
 
     void updateFromState(const CameraController::CameraState &state);
-    void setV4l2Mode(bool v4l2Only);
+    void setV4l2Mode(bool v4l2Only, bool hdrSupported);
+    void updateHDRAvailability(bool frameRateLimited, bool previewSettling);
 
     // Getters for current UI state
     bool isHDREnabled() const { return m_hdrCheckBox->isChecked(); }
@@ -129,6 +130,7 @@ private:
     CameraController *m_controller;
 
     QCheckBox *m_hdrCheckBox;
+    QWidget *m_fovRow;
     QComboBox *m_fovComboBox;
     QCheckBox *m_faceAECheckBox;
     QCheckBox *m_faceFocusCheckBox;

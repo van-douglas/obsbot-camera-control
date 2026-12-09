@@ -1,6 +1,8 @@
 #include "CameraPreviewWidget.h"
 
 #include "FilterPreviewWidget.h"
+#include "MeetSe2Preview.h"
+#include "V4l2Backend.h"
 #include "VirtualCameraStreamer.h"
 
 #include <QCamera>
@@ -12,6 +14,7 @@
 #include <QMediaDevices>
 #include <QSignalBlocker>
 #include <QStringList>
+#include <QTimer>
 #include <QVideoFrame>
 #include <QVideoSink>
 #include <QVBoxLayout>
@@ -22,8 +25,11 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace {
+
+const QString k100FpsFormatId = QStringLiteral("1920x1080@100");
 
 QString formatIdFor(const QCameraFormat &format)
 {
@@ -70,10 +76,14 @@ CameraPreviewWidget::CameraPreviewWidget(QWidget *parent)
     , m_controlRow(nullptr)
     , m_virtualCameraStreamer(nullptr)
     , m_selectedFormatId(QStringLiteral("auto"))
+    , m_directPreviewTimer(new QTimer(this))
     , m_previewEnabled(false)
     , m_isApplyingFormat(false)
 {
     setupUI();
+    m_directPreviewTimer->setTimerType(Qt::PreciseTimer);
+    m_directPreviewTimer->setInterval(10);
+    connect(m_directPreviewTimer, &QTimer::timeout, this, &CameraPreviewWidget::pollDirectPreview);
 }
 
 CameraPreviewWidget::~CameraPreviewWidget()
@@ -132,6 +142,11 @@ bool CameraPreviewWidget::isPreviewEnabled() const
     return m_previewEnabled;
 }
 
+bool CameraPreviewWidget::is100FpsPreviewActive() const
+{
+    return m_previewEnabled && m_selectedFormatId == k100FpsFormatId;
+}
+
 void CameraPreviewWidget::setCameraDeviceId(const QString &deviceId)
 {
     if (m_requestedDeviceId == deviceId) {
@@ -163,18 +178,15 @@ void CameraPreviewWidget::setPreferredFormatId(const QString &formatId)
 {
     const QString requestedId = formatId.isEmpty() ? QStringLiteral("auto") : formatId;
 
+    m_selectedFormatId = requestedId;
     if (!m_formatCombo) {
-        m_selectedFormatId = requestedId;
         return;
     }
 
     QSignalBlocker blocker(m_formatCombo);
     int index = m_formatCombo->findData(requestedId);
-    if (index < 0) {
-        index = 0;
-    }
-    m_formatCombo->setCurrentIndex(index);
-    m_selectedFormatId = m_formatCombo->itemData(index).toString();
+    if (index >= 0)
+        m_formatCombo->setCurrentIndex(index);
 }
 
 void CameraPreviewWidget::setControlsVisible(bool visible)
@@ -233,10 +245,26 @@ void CameraPreviewWidget::startPreview()
 
     stopPreview();
 
-    if (!initializeCamera()) {
+    const QCameraDevice device = resolveCameraDevice();
+    if (device.isNull()) {
+        const QString message = tr("No compatible camera detected");
+        emit previewFailed(message);
+        updateStatus(message);
+        return;
+    }
+    refreshFormatOptions(device);
+    if (m_selectedFormatId == k100FpsFormatId && !m_directUsbAddress.isEmpty() &&
+        findFormatById(k100FpsFormatId).isNull()) {
+        m_directPreview = std::make_unique<MeetSe2Preview>(QString::fromUtf8(device.id()), m_directUsbAddress);
+        updateStatus(tr("Opening 100 fps USB preview..."));
+        m_previewEnabled = true;
+        m_directPreview->start();
+        m_directPreviewTimer->start();
+        emit previewStateChanged(true);
         return;
     }
 
+    initializeCamera(device);
     applySelectedFormat();
     updateStatus(tr("Opening camera..."));
 
@@ -256,6 +284,14 @@ void CameraPreviewWidget::startPreview()
 void CameraPreviewWidget::stopPreview()
 {
     disconnect(m_snapshotConnection);
+
+    m_directPreviewTimer->stop();
+    if (m_directPreview) {
+        m_directPreview->requestInterruption();
+        m_directPreview->wait();
+        m_directPreview.reset();
+    }
+    m_directPreviewStarted = false;
 
     if (m_videoSink) {
         disconnect(m_videoSink, nullptr, this, nullptr);
@@ -288,18 +324,8 @@ void CameraPreviewWidget::stopPreview()
     updateStatus(tr("Preview disabled"));
 }
 
-bool CameraPreviewWidget::initializeCamera()
+void CameraPreviewWidget::initializeCamera(const QCameraDevice &device)
 {
-    const QCameraDevice device = resolveCameraDevice();
-    if (device.isNull()) {
-        const QString message = tr("No compatible camera detected");
-        emit previewFailed(message);
-        updateStatus(message);
-        return false;
-    }
-
-    refreshFormatOptions(device);
-
     m_camera = new QCamera(device, this);
     connect(m_camera, &QCamera::errorOccurred,
             this, &CameraPreviewWidget::onCameraError);
@@ -314,8 +340,33 @@ bool CameraPreviewWidget::initializeCamera()
             this, &CameraPreviewWidget::handleIncomingFrame);
 
     m_captureSession->setVideoOutput(m_videoSink);
+}
 
-    return true;
+void CameraPreviewWidget::pollDirectPreview()
+{
+    if (m_directPreview->isFinished()) {
+        m_directPreview->wait();
+        const QString error = m_directPreview->errorString();
+        stopPreview();
+        // Keep the standard preview available when the USB mode fails.
+        setPreferredFormatId(QStringLiteral("auto"));
+        emit preferredFormatChanged(m_selectedFormatId);
+        updateStatus(error);
+        emit previewFailed(error);
+        return;
+    }
+
+    QImage image = m_directPreview->takeFrame();
+    if (image.isNull())
+        return;
+
+    m_filterPreviewWidget->updateImage(std::move(image));
+    if (!m_directPreviewStarted) {
+        m_directPreviewStarted = true;
+        updateStatus(tr("Preview running (1920 × 1080 @ 100 fps, USB)"));
+        emit aspectRatioChanged(16.0 / 9.0);
+        emit previewStarted();
+    }
 }
 
 void CameraPreviewWidget::handleIncomingFrame(const QVideoFrame &frame)
@@ -411,11 +462,8 @@ void CameraPreviewWidget::onFormatSelectionChanged(int index)
     emit preferredFormatChanged(m_selectedFormatId);
 
     if (m_previewEnabled) {
-        const bool wasEnabled = m_previewEnabled;
         stopPreview();
-        if (wasEnabled) {
-            startPreview();
-        }
+        startPreview();
     }
 }
 
@@ -512,6 +560,7 @@ void CameraPreviewWidget::refreshFormatOptions(const QCameraDevice &device)
 
     QSignalBlocker blocker(m_formatCombo);
     m_formatCombo->clear();
+    m_directUsbAddress = QString::fromStdString(V4l2Backend::meetSe2UsbAddress(device.id().toStdString()));
 
     const QString previousSelection = m_selectedFormatId;
     bool updatedSelection = false;
@@ -530,6 +579,8 @@ void CameraPreviewWidget::refreshFormatOptions(const QCameraDevice &device)
         }
         m_formatCombo->addItem(label, id);
     }
+    if (!m_directUsbAddress.isEmpty() && !seen.contains(k100FpsFormatId))
+        m_formatCombo->addItem(tr("1920 × 1080 @ 100 fps (USB)"), k100FpsFormatId);
 
     int index = -1;
     if (!m_selectedFormatId.isEmpty()) {

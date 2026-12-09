@@ -1,0 +1,126 @@
+# OBSBOT Meet SE 2 USB protocol and Linux porting notes
+
+The observations here apply to the OBSBOT Meet SE 2 with USB ID `3564:ff09` and USB descriptor `bcdDevice=0x0510`. The Linux checks used kernel 7.2.15. The USB device revision and the firmware version shown by OBSBOT Center are separate fields. Record both when comparing cameras. Related OBSBOT models can share an extension-unit GUID while using different commands or status layouts. [Bundled SDK analysis](SDK.md)
+
+## USB interfaces and advertised modes
+
+| USB interface | Role | Endpoint |
+|---|---|---|
+| 0 | UVC 1.00 VideoControl, including the vendor Extension Unit | `0x86` interrupt IN, 16-byte maximum packet |
+| 1, alternate setting 0 | UVC VideoStreaming | `0x82` bulk IN, 512-byte maximum USB packet |
+| 2 | USB AudioControl | Control transfers on endpoint zero |
+| 3, alternate setting 1 | USB microphone stream | `0x85` isochronous IN, 200-byte maximum packet |
+
+The USB configuration descriptor and Linux V4L2 enumeration showed the following maximum advertised rates. Format and frame indexes come from the descriptors, independent of their display order.
+
+| Format index | Frame index | Format and resolution | Advertised maximum |
+|---|---|---|---|
+| 1 | 1 | MJPEG 1920 × 1080 | 60 fps |
+| 1 | 2 | MJPEG 1280 × 720 | 60 fps |
+| 1 | 3 | MJPEG 2560 × 1440 | 30 fps |
+| 2 | 1 | YUYV 640 × 360 | 30 fps |
+| 2 | 2 | YUYV 640 × 480 | 30 fps |
+
+## Verified 1080p at 100 fps
+
+The VideoStreaming probe reported a minimum frame interval of `100000` in UVC's 100 ns units, equivalent to 10 ms per frame. The firmware accepted that interval for format 1, frame 1 through the standard UVC probe and commit sequence. An independent Linux capture received 357 JPEG frames with verified 1920 × 1080 dimensions at 100.00 fps, with zero USB payload errors. The GUI subsequently rendered the mode, reopened a saved selection, and returned to standard V4L2 capture when switched back. [Linux implementation](../src/gui/MeetSe2Preview.cpp)
+
+| Order | UVC request | `bmRequestType` | `bRequest` | `wValue` | `wIndex` | `wLength` |
+|---|---|---|---|---|---|---|
+| 1 | `GET_MIN(VS_PROBE_CONTROL)` | `0xa1` | `0x82` | `0x0100` | `0x0001` | 26 |
+| 2 | `SET_CUR(VS_PROBE_CONTROL)` | `0x21` | `0x01` | `0x0100` | `0x0001` | 26 |
+| 3 | `GET_CUR(VS_PROBE_CONTROL)` | `0xa1` | `0x81` | `0x0100` | `0x0001` | 26 |
+| 4 | `SET_CUR(VS_COMMIT_CONTROL)` | `0x21` | `0x01` | `0x0200` | `0x0001` | 26 |
+
+The host uses the `GET_MIN` block for step 2 after checking its format, frame and interval, and sets bit 0 of `bmHint` to request a fixed interval. It verifies the same fields in step 3 and sends that returned block unchanged for step 4.
+
+| Byte offset | Type | Field | Value used or observed |
+|---|---|---|---|
+| 0 | LE16 | `bmHint` | Bit 0 set for the probe request |
+| 2 | U8 | `bFormatIndex` | 1, MJPEG |
+| 3 | U8 | `bFrameIndex` | 1, 1920 × 1080 |
+| 4 | LE32 | `dwFrameInterval` | `100000` decimal, wire bytes `a0 86 01 00` |
+| 18 | LE32 | `dwMaxVideoFrameSize` | Device-returned value |
+| 22 | LE32 | `dwMaxPayloadTransferSize` | 32768 bytes on the tested unit. Use the negotiated value. |
+
+Read bulk payloads from `0x82`. The first byte gives the UVC header length. The second byte uses bit 0 for frame ID, bit 1 for end of frame and bit 6 for payload error. Start a new JPEG on a frame-ID change, drop an erroneous or incomplete frame, and check the decoded resolution.
+
+The GUI claims only interface 1 via Linux usbfs after stopping the standard preview and checking for an active V4L2 stream. Release that interface when stopping. Sending a new probe while the bulk stream was active timed out in an early test. Linux then successfully resumed standard capture after interface release. A V4L2 brightness read also succeeded while the direct stream was active. The app can feed its existing preview effects and virtual camera pipeline, but 100 fps delivery through a virtual device or OBS has not been measured. The tested physical V4L2 device still exposes at most 60 fps at 1080p. [USB access and preview steps](../README.md#camera-preview)
+
+## Vendor Extension Unit
+
+The VideoControl interface exposes Extension Unit 2 with GUID `9a1e7291-6843-4683-6d92-39bc7906ee49`. Its descriptor advertises selectors `0x01` through `0x07` with the control bitmap `7f 00`. Read-only Linux `UVCIOC_CTRL_QUERY` tests returned `GET_LEN=60` and `GET_INFO=0x03` for all seven selectors, indicating advertised GET and SET support. The corresponding raw USB requests address `wIndex=0x0200` and `wValue=selector << 8`. Use `UVCIOC_CTRL_QUERY` on the V4L2 capture node for future vendor control tests so the video streaming interface can stay with the Linux driver. [Linux UVC Extension Unit API](https://docs.kernel.org/userspace-api/media/drivers/uvcvideo.html)
+
+| Selector | Observed traffic or queries | Status |
+|---|---|---|
+| `0x02` | Framed 60-byte writes, plus reads | Header layout and CRC verified against 100 outbound captures. Command meanings still require action-specific captures. |
+| `0x06` | 60-byte status reads and unframed 60-byte writes | HDR writes and readback were verified on Linux. An earlier Windows write starting `12 01 01` remains unattributed. |
+| `0x01`, `0x03`–`0x05`, `0x07` | Linux length and capability queries | No Meet SE 2 feature mapping verified. |
+
+All 100 framed writes on selector `0x02` in this capture had the following header. This is a specification for the observed header-only form.
+
+| Byte offset | Field | Value or encoding |
+|---|---|---|
+| 0 | Magic | `0xaa` |
+| 1 | Flags | `0x01` in these writes |
+| 2–3 | Sequence field | Little endian |
+| 4–5 | Logical header length | `0x000c` little endian |
+| 6–7 | Header checksum | CRC-16/USB, stored little endian |
+| 8–11 | Command bytes | `0a 02 02 ab`, `0a 02 42 29`, `0a 02 82 3e` and `0a 02 c2 dc` observed |
+| 12–59 | Bytes beyond the declared header | Varied between repeated requests. No meaning established. |
+
+Calculate the header CRC over bytes 0–11 with offsets 6–7 zeroed. CRC-16/USB uses reflected polynomial `0xa001`, initial value `0xffff` and final XOR `0xffff`. For example, the observed header `aa 01 39 00 0c 00 36 9a 0a 02 02 ab` has CRC `0x9a36`. The checksum match validates framing. Attribute a new command with a controlled state change and readback before adding it to the GUI. [Related-model protocol reference](https://github.com/ananthb/libobsbot)
+
+### Verified HDR control
+
+For Extension Unit `0x02`, selector `0x06`, send `SET_CUR` with a 60-byte payload. Bytes 0–2 are `01 01 01` for On and `01 01 00` for Off. The first byte is the HDR opcode, the second is the one-byte argument length, and the third is the value. Zero-fill bytes 3–59. The raw USB request uses `bmRequestType=0x21`, `bRequest=0x01`, `wValue=0x0600`, `wIndex=0x0200`, and `wLength=60`. The Linux GUI sends it with `UVCIOC_CTRL_QUERY` through the V4L2 capture node. [Linux implementation](../src/gui/V4l2Backend.cpp)
+
+Read the same selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The verified status block starts with `0x27`. Byte offset `0x06` is `0x00` for Off or `0x01` for On. On the Meet SE 2, readback followed Off → On → Off during live 1080p/60 capture. The setting also remained On in the status block during a separate 100 fps stream test. This confirms the stored setting, and OBSBOT specifies HDR output only at 60 fps or below. The GUI preserves the setting and disables its HDR toggle during 100 fps preview. [Related-model command reference](https://github.com/Domatix/obsbot-control/blob/main/docs/PROTOCOL.md) · [OBSBOT HDR and frame-rate note](https://www.obsbot.com/news/meet-se-2-launch)
+
+Switching straight from 100 fps to 60 fps and toggling HDR during stream startup produced a USB protocol error and a device disconnect on the test unit. Waiting for the 60 fps stream to settle allowed the toggle to succeed. The GUI holds the HDR switch for two seconds after releasing 100 fps or starting the returning standard preview.
+
+## Standard V4L2 controls
+
+The following values came from `v4l2-ctl --list-ctrls-menus` on the Meet SE 2. Query the device at runtime for control availability, ranges and steps. The ranges below describe V4L2 values, so the gain range, for example, does not specify an ISO scale.
+
+| Control | V4L2 ID | Reported values |
+|---|---|---|
+| Brightness, contrast, saturation, hue | `0x00980900`–`0x00980903` | 0–100, step 1 |
+| Auto white balance | `0x0098090c` | 0 or 1 |
+| Red and blue balance | `0x0098090e`, `0x0098090f` | 0–2048, step 1 |
+| Gain | `0x00980913` | 1–128, step 1 |
+| Power-line frequency | `0x00980918` | 0 disabled, 1 for 50 Hz, 2 for 60 Hz |
+| White-balance temperature | `0x0098091a` | 2000–10000 K, step 100 K |
+| Sharpness and backlight compensation | `0x0098091b`, `0x0098091c` | 0–100 and 0–18, step 1 |
+| Exposure mode and exposure time | `0x009a0901`, `0x009a0902` | Mode 0 auto, 1 manual, 3 aperture priority. Time 1–2500, step 1. |
+| Absolute pan and tilt | `0x009a0908`, `0x009a0909` | −648000 to 648000, step 3600 |
+| Absolute focus and continuous autofocus | `0x009a090a`, `0x009a090c` | Focus 0–100, step 1. Autofocus 0 or 1. |
+| Absolute zoom | `0x009a090d` | 0–12, step 1 |
+
+The driver marked manual focus, color balance and exposure time inactive when their automatic modes were enabled. [Existing V4L2 controls in the app](../src/gui/V4l2Backend.cpp)
+
+## Linux porting candidates
+
+These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
+
+| Feature | What is available today | What to test next |
+|---|---|---|
+| Basic image settings | V4L2 reports exposure mode and shutter, gain, anti-flicker, sharpness, hue, backlight compensation and red/blue balance. The app already uses V4L2 for focus, digital PTZ, brightness, contrast, saturation and white balance. | Expose the additional controls with ranges from `VIDIOC_QUERYCTRL`. Respect the auto/manual dependencies reported by the driver. |
+| AI auto-framing | No Meet SE 2 switch or framing-mode selector in the Linux app. OBSBOT documents group and individual framing options. | Capture Off → On → Off, then compare group and individual modes. Check both readback and actual framing. |
+| Gesture configuration | The camera supports gesture actions. The Linux app has no Meet SE 2 controls for enabling or configuring them. | Capture framing lock and gesture zoom switches individually and exercise each gesture. |
+| Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
+| Camera-native orientation and mirroring | OBSBOT documents landscape, portrait and upside-down modes. The app can mirror its own preview. | Check automatic rotation first, then capture any explicit orientation or mirror setting offered in Center. Verify the change in a second capture app. |
+| Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |
+| High-Resolution Mode | OBSBOT describes this separate mode as favoring higher resolutions at up to 60 fps in third-party apps. It was greyed out during the Windows test, so there is no attributed toggle trace. | Capture both positions when Center allows a toggle. Compare the USB descriptors and frame negotiation after reconnect. This toggle was unnecessary for the verified direct 1080p/100 negotiation. |
+| 720p at 120 or 150 fps | OBSBOT lists both rates. The tested USB descriptor exposes at most 60 fps at 720p. | Probe MJPEG format 1, frame 2 with the candidate intervals, read back the result and measure complete 1280 × 720 JPEG frames. |
+| 1080p/100 in OBS and other webcam clients | The GUI captures the rate directly. Standard V4L2 enumeration still lists 60 fps for the physical node. | Test a V4L2 mode quirk or a virtual output that preserves 100 real frames per second. Measure frames at the receiving application. |
+
+The vendor's beauty filters, background replacement, eye-contact effects, teleprompter and notes are OBSBOT Center features. Investigate those through the host video or application pipeline. [Meet SE 2 launch and feature descriptions](https://www.obsbot.com/news/meet-se-2-launch) · [Vendor resolution and frame-rate table](https://www.obsbot.com/obsbot-meet-se-full-hd-webcam/specs) · [Meet SE 2 sleep and gesture features](https://www.obsbot.com/store/products/meet-se?product_id=6f0ff17008a94)
+
+## Recording future controls
+
+1. Record the model, USB ID, USB revision, firmware version, OBSBOT Center version, preview format and starting setting. Capture a short idle baseline, then change one control in both directions.
+2. Use physical USB passthrough for the Windows guest and capture the webcam on the Linux host with `usbmon`. Save endpoint-zero control transfers for the webcam's current bus and address. VirtualBox's built-in trace captured the USB setup headers and replies in this session but omitted the outbound vendor payload bytes needed to reproduce the writes. [Linux usbmon documentation](https://docs.kernel.org/usb/usbmon.html)
+3. Record the exact request and response, the Extension Unit and selector, the data length, byte order, any checksum, the visible effect and whether the setting survived reconnect. Validate a Linux readback before adding a GUI control.
+
+Keep raw captures local. Record only the sanitized bytes and observations needed to reproduce each feature in this document. Device identifiers beyond VID and PID and incidental audio or video are unnecessary for the protocol reference.

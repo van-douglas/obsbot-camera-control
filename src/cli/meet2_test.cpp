@@ -5,6 +5,7 @@
 #include <cstring>
 #include <dev/devs.hpp>
 #include "Config.h"
+#include "V4l2Backend.h"
 
 using namespace std;
 
@@ -81,7 +82,15 @@ int main(int argc, char **argv)
 
     auto dev_list = Devices::get().getDevList();
     if (dev_list.empty()) {
-        cout << "No OBSBOT devices found!" << endl;
+        Devices::get().close();
+        const auto path = V4l2Backend::findObsbotDevice();
+        if (path.empty()) {
+            cerr << "No OBSBOT devices found." << endl;
+        } else {
+            cerr << "Linux detected an OBSBOT camera at " << path
+                 << ", but the bundled OBSBOT SDK could not connect." << endl;
+            cerr << "Run obsbot-gui for preview and standard V4L2 camera controls." << endl;
+        }
         return 1;
     }
 

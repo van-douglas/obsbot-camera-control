@@ -69,6 +69,7 @@ OBSBOT cameras have excellent Linux UVC support, but lack native control softwar
 | **OBSBOT Tiny 2 Lite** | Partial | Detection works. Preview device path needs SDK fix. ([#8](https://github.com/aaronsb/obsbot-camera-control/issues/8)) |
 | **OBSBOT Tiny 4K** | Partial | PTZ, HDR, manual image controls work. Auto-framing and face AE/focus don't. ([#13](https://github.com/aaronsb/obsbot-camera-control/issues/13), [#7](https://github.com/aaronsb/obsbot-camera-control/issues/7)) |
 | **OBSBOT Meet SE** | Partial | Basic compatibility confirmed. ([#9](https://github.com/aaronsb/obsbot-camera-control/issues/9)) |
+| **OBSBOT Meet SE 2** | Partial | V4L2 controls, HDR through 60 fps, and direct USB preview at 1080p/100 fps. AI auto-framing requires additional model support. |
 | **OBSBOT Meet Flip** | Partial | Connects and controls work on firmware 4.5.3.3. Needs SDK v2.1.0_8; older SDKs never get a reply to the first handshake. |
 
 The SDK also lists: Tiny (original), Tiny SE, Meet (original), Meet 4K, Me, Tail Air, Tail 2, Tail 2S, HDMI Box, NDI Box. These are untested — if you have one, [open a compatibility report](https://github.com/aaronsb/obsbot-camera-control/issues/new?template=device_compatibility.md).
@@ -150,6 +151,19 @@ The build script automatically:
 - Close the blocking application and try again
 - Preview automatically disabled when window is hidden/minimized
 - Use the **Filter** controls above the preview to apply GPU shaders (None, Grayscale, Sepia, Invert, Warm, Cool) and tune their intensity. Changes appear instantly in the preview and in the virtual camera stream.
+
+For the **OBSBOT Meet SE 2**, select **1920 × 1080 @ 100 fps (USB)** in **Preview Quality**. This mode takes exclusive access to the webcam’s USB streaming interface while preview is running. Stop preview or select a standard format to release it.
+
+The USB negotiation, Extension Unit observations, and remaining Linux feature gaps are documented in the [Meet SE 2 protocol and porting notes](docs/MEET-SE-2-PROTOCOL.md).
+
+For HDR on the Meet SE 2, use **Camera Image → HDR (High Dynamic Range)** with a mode at 60 fps or below. The camera retains its HDR setting while the GUI uses the 100 fps preview.
+
+The Arch package installs a camera-specific udev rule for the active desktop user. For a local build, install the rule if the app reports that it needs USB access, then reconnect the camera.
+
+```bash
+sudo install -Dm644 resources/udev/70-obsbot-meet-se-2.rules /etc/udev/rules.d/70-obsbot-meet-se-2.rules
+sudo udevadm control --reload-rules
+```
 
 ### Virtual Camera
 - Packages ship the systemd unit and modprobe configuration needed for a virtual camera, but they are **not** enabled automatically.
@@ -250,7 +264,8 @@ When window is shown/restored:
 ## Troubleshooting
 
 ### Camera not detected
-- Check USB connection: `lsof /dev/video0` (adjust device number)
+- Check whether Linux sees the camera with `v4l2-ctl --list-devices`.
+- For a Meet SE 2, run `obsbot-gui` (or `./bin/obsbot-gui` from a source build) and wait for the V4L2 connection. The CLI requires SDK support to apply settings.
 - Verify udev permissions: User should be in `video` group
 - Check kernel messages: `dmesg | grep -i video`
 

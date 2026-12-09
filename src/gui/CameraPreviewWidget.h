@@ -4,12 +4,15 @@
 #include <QWidget>
 #include <QCamera>
 #include <QCameraFormat>
+#include <memory>
 #include "FilterPreviewWidget.h"
 
 class QCameraDevice;
 class QComboBox;
 class QLabel;
+class MeetSe2Preview;
 class QMediaCaptureSession;
+class QTimer;
 class QVideoSink;
 class QWidget;
 class VirtualCameraStreamer;
@@ -20,7 +23,7 @@ class VirtualCameraStreamer;
  * Features:
  * - Starts disabled by default
  * - Auto-disables when window is minimized or hidden
- * - Opens camera in shared mode (doesn't block other apps)
+ * - Uses the Qt camera backend for standard preview formats
  * - Allows user to review effects of camera settings
  */
 class CameraPreviewWidget : public QWidget
@@ -32,6 +35,7 @@ public:
     ~CameraPreviewWidget();
 
     bool isPreviewEnabled() const;
+    bool is100FpsPreviewActive() const;
     void enablePreview(bool enabled);
     void setCameraDeviceId(const QString &deviceId);
     QString cameraDeviceId() const { return m_requestedDeviceId; }
@@ -58,9 +62,10 @@ private slots:
 
 private:
     void setupUI();
-    bool initializeCamera();
+    void initializeCamera(const QCameraDevice &device);
     void startPreview();
     void stopPreview();
+    void pollDirectPreview();
     void handleIncomingFrame(const QVideoFrame &frame);
     QCameraFormat findFormatById(const QString &id) const;
     QCameraDevice resolveCameraDevice() const;
@@ -82,10 +87,14 @@ private:
     VirtualCameraStreamer *m_virtualCameraStreamer;
     QString m_selectedFormatId;
     QString m_requestedDeviceId;
+    QString m_directUsbAddress;
     QList<QCameraFormat> m_availableFormats;
+    std::unique_ptr<MeetSe2Preview> m_directPreview;
+    QTimer *m_directPreviewTimer;
 
     bool m_previewEnabled;
     bool m_isApplyingFormat;
+    bool m_directPreviewStarted = false;
     QMetaObject::Connection m_snapshotConnection;
 };
 

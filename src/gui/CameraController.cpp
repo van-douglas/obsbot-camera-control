@@ -214,6 +214,9 @@ void CameraController::connectV4l2(const std::string &devicePath)
     m_cameraInfo.productType = -1;
     m_cameraInfo.connected = true;
 
+    const auto hdr = m_v4l2.getMeetSe2HDR();
+    m_v4l2HdrSupported = hdr.has_value();
+    m_currentState.hdrEnabled = hdr.value_or(false);
     refreshV4l2ControlRanges();
 
     m_v4l2.setWhiteBalanceAuto(false);
@@ -243,6 +246,11 @@ void CameraController::updateV4l2State()
 {
     if (!m_v4l2.isOpen())
         return;
+
+    if (m_v4l2HdrSupported) {
+        if (const auto hdr = m_v4l2.getMeetSe2HDR())
+            m_currentState.hdrEnabled = *hdr;
+    }
 
     m_currentState.brightness = m_v4l2.getBrightness();
     m_currentState.contrast = m_v4l2.getContrast();
@@ -282,6 +290,7 @@ void CameraController::disconnectFromCamera()
         if (m_v4l2Only) {
             m_v4l2.close();
             m_v4l2Only = false;
+            m_v4l2HdrSupported = false;
         } else {
             m_device.reset();
         }
@@ -514,9 +523,25 @@ bool CameraController::centerView()
 
 bool CameraController::setHDR(bool enabled)
 {
-    if (!m_connected || m_v4l2Only) return false;
+    if (!m_connected) return false;
 
-    return executeCommand(enabled ? "Enable HDR" : "Disable HDR", [this, enabled]() {
+    const QString description = enabled ? QStringLiteral("Enable HDR") : QStringLiteral("Disable HDR");
+    if (m_v4l2Only) {
+        if (!m_v4l2HdrSupported)
+            return false;
+
+        const bool success = executeCommand(description, [this, enabled]() {
+            return m_v4l2.setMeetSe2HDR(enabled);
+        });
+        if (success) {
+            m_currentState.hdrEnabled = enabled;
+            m_cachedState.hdrEnabled = enabled;
+            emit stateChanged(m_currentState);
+        }
+        return success;
+    }
+
+    return executeCommand(description, [this, enabled]() {
         return m_device->cameraSetWdrR(enabled ? Device::DevWdrModeDol2TO1 : Device::DevWdrModeNone);
     });
 }

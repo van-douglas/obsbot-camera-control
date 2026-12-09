@@ -2,6 +2,7 @@
 #define V4L2BACKEND_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <linux/videodev2.h>
 
@@ -25,6 +26,7 @@ public:
     std::string devicePath() const { return m_devicePath; }
 
     static std::string findObsbotDevice();
+    static std::string meetSe2UsbAddress(const std::string &devicePath);
     std::string cardName() const;
 
     int getControl(uint32_t id);
@@ -68,6 +70,9 @@ public:
     bool getAutoFocus();
     bool setFocusAbsolute(int value);
     int getFocusAbsolute();
+
+    std::optional<bool> getMeetSe2HDR() const;
+    int setMeetSe2HDR(bool enabled) const;
 
 private:
     bool m_configured = false;

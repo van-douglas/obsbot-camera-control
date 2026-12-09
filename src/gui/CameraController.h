@@ -81,6 +81,7 @@ public:
     // Connection
     bool isConnected() const { return m_connected; }
     bool isV4l2Only() const { return m_v4l2Only; }
+    bool hasV4l2HDR() const { return m_connected && m_v4l2Only && m_v4l2HdrSupported; }
     CameraInfo getCameraInfo() const { return m_cameraInfo; }
     void connectToCamera();
     void connectToCamera(const QString &devicePath);
@@ -156,6 +157,7 @@ private:
     bool m_connected;
     QString m_selectedDevicePath;
     bool m_v4l2Only = false;
+    bool m_v4l2HdrSupported = false;
     V4l2Backend m_v4l2;
     QTimer *m_v4l2ScanTimer = nullptr;
     QTimer *m_sdkGraceTimer = nullptr;  // Waits for async SDK detection before V4L2 fallback
