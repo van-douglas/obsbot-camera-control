@@ -222,10 +222,12 @@ int V4l2Backend::setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) c
     return result;
 }
 
-int V4l2Backend::setMeetSe2AutoFramingGesture(bool enabled) const
+int V4l2Backend::updateMeetSe2Gestures(const MeetSe2GestureChange &change, MeetSe2GestureSettings &requested) const
 {
     if (meetSe2UsbAddress(m_devicePath).empty())
         return -ENODEV;
+    if (change.zoomRatio && (*change.zoomRatio < 100 || *change.zoomRatio > 400))
+        return -EINVAL;
 
     const int fd = openDevice();
     if (fd < 0)
@@ -235,16 +237,24 @@ int V4l2Backend::setMeetSe2AutoFramingGesture(bool enabled) const
     int result = 0;
     if (!current) {
         result = -EIO;
-    } else if (current->autoFraming != enabled) {
-        // Opcode 0x20 replaces all five gesture setting bytes in one write.
-        MeetSe2ExtensionPayload command{
-            0x20, 0x05, static_cast<uint8_t>(enabled),
-            current->framingMode, static_cast<uint8_t>(current->zoomEnabled),
-            static_cast<uint8_t>(current->zoomRatio & 0xff),
-            static_cast<uint8_t>(current->zoomRatio >> 8)
+    } else {
+        requested = {
+            change.autoFraming.value_or(current->autoFraming),
+            current->framingMode,
+            change.zoomEnabled.value_or(current->zoomEnabled),
+            change.zoomRatio.value_or(current->zoomRatio)
         };
-        if (!queryMeetSe2Extension(fd, UVC_SET_CUR, command))
-            result = -errno;
+        if (!(requested == *current)) {
+            // Opcode 0x20 replaces all five gesture setting bytes in one write.
+            MeetSe2ExtensionPayload command{
+                0x20, 0x05, static_cast<uint8_t>(requested.autoFraming),
+                requested.framingMode, static_cast<uint8_t>(requested.zoomEnabled),
+                static_cast<uint8_t>(requested.zoomRatio & 0xff),
+                static_cast<uint8_t>(requested.zoomRatio >> 8)
+            };
+            if (!queryMeetSe2Extension(fd, UVC_SET_CUR, command))
+                result = -errno;
+        }
     }
     ::close(fd);
     return result;

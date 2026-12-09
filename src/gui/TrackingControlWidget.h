@@ -4,6 +4,7 @@
 #include <QWidget>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QSlider>
 #include <QLabel>
 #include <QHBoxLayout>
@@ -73,6 +74,9 @@ private:
     QWidget *m_meetSe2FramingRow;
     QComboBox *m_meetSe2FramingCombo;
     QCheckBox *m_meetSe2FramingGestureCheckBox;
+    QWidget *m_meetSe2ZoomGestureRow;
+    QCheckBox *m_meetSe2ZoomGestureCheckBox;
+    QDoubleSpinBox *m_meetSe2GestureZoomAmount;
     QComboBox *m_modeCombo;
     QComboBox *m_humanSubModeCombo;
     QCheckBox *m_autoZoomCheckBox;
@@ -114,6 +118,7 @@ private:
 
     void updateTiny2Visibility();
     void updatePTZControlsState();
+    void updateMeetSe2Gestures(const std::optional<V4l2Backend::MeetSe2GestureSettings> &settings);
 
     QGroupBox *m_trackingGroupBox;
 };

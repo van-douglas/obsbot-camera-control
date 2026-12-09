@@ -80,6 +80,17 @@ public:
         uint8_t framingMode;
         bool zoomEnabled;
         uint16_t zoomRatio;
+
+        bool operator==(const MeetSe2GestureSettings &other) const {
+            return autoFraming == other.autoFraming && framingMode == other.framingMode &&
+                   zoomEnabled == other.zoomEnabled && zoomRatio == other.zoomRatio;
+        }
+    };
+
+    struct MeetSe2GestureChange {
+        std::optional<bool> autoFraming;
+        std::optional<bool> zoomEnabled;
+        std::optional<uint16_t> zoomRatio;
     };
 
     struct MeetSe2Controls {
@@ -93,7 +104,7 @@ public:
     MeetSe2Controls getMeetSe2Controls() const;
     int setMeetSe2HDR(bool enabled) const;
     int setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) const;
-    int setMeetSe2AutoFramingGesture(bool enabled) const;
+    int updateMeetSe2Gestures(const MeetSe2GestureChange &change, MeetSe2GestureSettings &requested) const;
 
 private:
     bool m_configured = false;

@@ -106,7 +106,7 @@ A GUI test applied a saved Group selection on startup, confirmed readback for al
 
 In the Linux 1080p60 reproduction, Group cropped in and the user reported that the crop did not follow their movement. The status byte stayed at `0x03` outside an explicit Off → On toggle, which accounted for the only host writes in that capture. The user then selected Upper Body in OBSBOT Center and confirmed the crop followed their movement. Status readback establishes which mode the camera is using. Visible subject tracking requires a live preview check.
 
-### Auto-framing gesture
+### Auto-framing and zoom gestures
 
 Hold an open palm beside the face with fingers spread to toggle AI Auto Framing. The camera LED flashes twice, then stays purple when framing is on or green when it is off. With AI Auto Framing off, hold the index finger up and the thumb out with the other fingers curled to toggle gesture zoom. The default is 2×. OBSBOT Center can set the gesture zoom from 1× to 4×. [Meet SE 2 User Manual, pages 6–7](https://resource-cdn.obsbothk.com/download/obsbot-meet-se-2/manual/OBSBOT%20Meet%20SE%202%20User%20Manual_ENv1.0.pdf#page=7) · [OBSBOT gesture zoom requirement](https://www.obsbot.com/news/meet-se-2-launch)
 
@@ -117,6 +117,24 @@ The same selector's 60-byte `GET_CUR` response packs the gesture settings as LE1
 In a separate Windows trace, two open-palm gestures changed the active framing mode bytes `0x18`, `0x1c`, `0x20` from `00 00 00` to `01 01 11` (Upper Body) and back. OBSBOT Center sent no framing writes during either gesture. The existing status readback can therefore synchronize the framing checkbox with gesture-driven changes.
 
 At 1080p60 on Linux, the **Enable Auto-Framing Gesture** checkbox switched the camera Off and back On. Both reads preserved gesture framing mode 2 and reported gesture zoom enabled at 2.00×. With the gesture enabled, two open-palm gestures switched both the camera and the separate **Enable Auto-Framing** checkbox On and back Off. [Linux implementation](../src/gui/V4l2Backend.cpp)
+
+The **Enable Zoom Gesture** checkbox and its zoom amount use the same command. Linux and Windows captures verified these independent changes with the open-palm gesture enabled and gesture framing mode 2. Payload bytes after each listed prefix are zero.
+
+| Change | Write prefix | Packed status at `0x26`–`0x27` | Capture |
+|---|---|---|---|
+| Gesture zoom Off at 2.00× | `20 05 01 02 00 c8 00` | `85 0c` | Windows and Linux |
+| Gesture zoom On at 2.00× | `20 05 01 02 01 c8 00` | `8d 0c` | Windows and Linux |
+| Set gesture zoom to 1.00× | `20 05 01 02 01 64 00` | `4d 06` | Linux |
+| Set gesture zoom to 2.25× | `20 05 01 02 01 e1 00` | `1d 0e` | Windows |
+| Set gesture zoom to 2.50× | `20 05 01 02 01 fa 00` | `ad 0f` | Windows |
+| Set gesture zoom to 3.25× | `20 05 01 02 01 45 01` | `5d 14` | Linux |
+| Set gesture zoom to 4.00× | `20 05 01 02 01 90 01` | `0d 19` | Linux |
+
+The Linux GUI read both switches and the amount from the camera after USB passthrough was released. The live preview test restored the original 2.00× setting and confirmed the two gesture switches preserve each other's values. The zoom amount remains stored when its switch is Off.
+
+In Windows preview with Auto Framing off and gesture zoom set to 2.00×, the L gesture zoomed in and the next gesture restored the original crop. The zoom status at offsets `0x04`–`0x05` changed from `00 00` to `04 00` and back without a host zoom write. Status offset `0x11` changed to `0x03` during zoom. The framing mode bytes stayed at `00 00 00`. Use the framing mode bytes to distinguish gesture zoom from active framing.
+
+After setting 2.50× in OBSBOT Center and returning the webcam to Linux, the GUI displayed the retained 2.50× value. During live 1080p60 preview, two L gestures changed the camera's zoom and restored the original crop. Both the Extension Unit zoom status and the standard V4L2 absolute zoom control returned to their starting value of zero.
 
 ## Standard V4L2 controls
 
@@ -149,7 +167,6 @@ These are gaps in this app's Meet SE 2 support. Some have standard Linux control
 | Feature | What is available today | What to test next |
 |---|---|---|
 | Basic image settings | The app exposes exposure mode, shutter, anti-flicker, focus, digital PTZ, brightness, contrast, saturation and white balance. V4L2 also reports gain, sharpness, hue, backlight compensation and red/blue balance. | Expose the additional controls with ranges from `VIDIOC_QUERYCTRL`. Respect the auto/manual dependencies reported by the driver. |
-| Gesture configuration | The Linux app exposes the Meet SE 2 auto-framing gesture switch. | Capture the gesture zoom switch and ratio independently to verify them before exposing those controls. |
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
 | Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |
