@@ -34,6 +34,13 @@ V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
     V4l2Backend::MeetSe2Controls controls;
     if (status[6] <= 1)
         controls.hdr = status[6] != 0;
+    if (status[0x08] <= static_cast<uint8_t>(V4l2Backend::MeetSe2NoiseReduction::Strong))
+        controls.noiseReduction = static_cast<V4l2Backend::MeetSe2NoiseReduction>(status[0x08]);
+    if (status[0x19] <= 1)
+        controls.audioAutoGain = status[0x19] != 0;
+    const uint8_t distance = status[0x22] & 0x0f;
+    if (distance <= static_cast<uint8_t>(V4l2Backend::MeetSe2RadioDistance::Far))
+        controls.radioDistance = static_cast<V4l2Backend::MeetSe2RadioDistance>(distance);
     switch (status[0x0c]) {
         case 0x02: controls.portraitRotation = -90; break;
         case 0x05: controls.portraitRotation = 90; break;
@@ -256,6 +263,41 @@ int V4l2Backend::updateMeetSe2Gestures(const MeetSe2GestureChange &change, MeetS
                 result = -errno;
         }
     }
+    ::close(fd);
+    return result;
+}
+
+int V4l2Backend::setMeetSe2NoiseReduction(MeetSe2NoiseReduction level) const
+{
+    const auto value = static_cast<uint8_t>(level);
+    if (value > static_cast<uint8_t>(MeetSe2NoiseReduction::Strong))
+        return -EINVAL;
+    return setMeetSe2MicrophoneControl(0x0a, value);
+}
+
+int V4l2Backend::setMeetSe2AudioAutoGain(bool enabled) const
+{
+    return setMeetSe2MicrophoneControl(0x17, static_cast<uint8_t>(enabled));
+}
+
+int V4l2Backend::setMeetSe2RadioDistance(MeetSe2RadioDistance distance) const
+{
+    const auto value = static_cast<uint8_t>(distance);
+    if (value > static_cast<uint8_t>(MeetSe2RadioDistance::Far))
+        return -EINVAL;
+    return setMeetSe2MicrophoneControl(0x1b, value);
+}
+
+int V4l2Backend::setMeetSe2MicrophoneControl(uint8_t opcode, uint8_t value) const
+{
+    if (meetSe2UsbAddress(m_devicePath).empty())
+        return -ENODEV;
+
+    const int fd = openDevice();
+    if (fd < 0)
+        return -errno;
+    MeetSe2ExtensionPayload command{opcode, 0x01, value};
+    const int result = queryMeetSe2Extension(fd, UVC_SET_CUR, command) ? 0 : -errno;
     ::close(fd);
     return result;
 }

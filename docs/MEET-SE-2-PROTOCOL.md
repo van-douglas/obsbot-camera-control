@@ -206,6 +206,47 @@ The GUI adds **Manual (Red/Blue)** to **Camera Image → White Balance** for V4L
 
 A live 1080p60 GUI test switched from Auto to Red/Blue, edited both channels, and switched to Kelvin and back. Reopening the preview kept the selected mode. Restarting the app restored the saved red/blue pair, and switching to Kelvin restored the separate 6200 K test preference. The test returned the camera to its original 4800 K setting and channel values afterward.
 
+## Built-in microphone
+
+The Linux host enumerates the Meet SE 2 as a USB Audio Class 1.0 capture device. Interface 3, alternate setting 1, carries stereo signed 16-bit PCM at 32,000 Hz on endpoint `0x85`. AudioControl interface 2 exposes Feature Unit 4 with master mute and volume. Its two channel entries advertise no additional controls.
+
+The ALSA mixer for the microphone exposed the capture channel map, `Capture Volume Capture Switch` and `Capture Volume Capture Volume` (0–100 on the tested unit). Noise reduction and automatic gain are separate from these mixer controls. OBSBOT lists both features for the microphone. [OBSBOT Meet SE 2 specifications](https://www.obsbot.com/obsbot-meet-se-full-hd-webcam/specs)
+
+### Microphone noise reduction
+
+OBSBOT Center writes to Extension Unit 2, selector 6. The 60-byte `SET_CUR` setup bytes are `21 01 00 06 00 02 3c 00`. The payload starts with opcode `0x0a`, argument length `0x01`, and the selected level. The remaining 57 bytes are zero. Status byte `0x08` in the same selector's `GET_CUR` response reports the level.
+
+| OBSBOT Center setting | Write prefix | Status byte |
+|---|---|---|
+| Off | `0a 01 00` | `00` |
+| Weak | `0a 01 01` | `01` |
+| Medium | `0a 01 02` | `02` |
+| Strong | `0a 01 03` | `03` |
+
+### Microphone Auto Gain
+
+OBSBOT Center uses the same Extension Unit 2 selector and setup packet. Auto Gain Off starts with `17 01 00`, and On starts with `17 01 01`. The remaining 57 bytes are zero. Status byte `0x19` reports `00` or `01`. The Windows trace confirmed the settings through the vendor selector and provided no AudioControl writes for these changes.
+
+Linux replay confirmed all four noise reduction levels and both Auto Gain values through status readback during 1080p60 preview. A direct ALSA capture received stereo PCM at 32,000 Hz from the built-in microphone. This establishes control readback and audio delivery. Acoustic tests of the noise reduction and gain response remain open.
+
+The GUI exposes **Noise reduction** and **Auto Gain** under **Camera Image → Microphone**. A live GUI test set all four levels, switched Auto Gain off and on, and verified that restarting the app read the device's retained values. PCM capture succeeded at both settings tested during the GUI sessions. The test restored Weak and Auto Gain on.
+
+With video closed, a separate direct ALSA test stayed in the running PCM state for three seconds without returning samples. The capture switch was unmuted before and after the check. The same PCM setup delivered samples while the webcam was streaming video.
+
+### Microphone Radio Distance
+
+OBSBOT Center uses Extension Unit 2, selector 6, with the same 60-byte `SET_CUR` setup packet as the other microphone settings. The payload is opcode `0x1b`, argument length `0x01`, and the distance value, followed by 57 zeros. The low nibble of status byte `0x22` reports the distance. The tested unit reported `0x10` in the upper nibble throughout. The bundled SDK describes bit 4 as the USB audio enable flag. [Bundled SDK status fields](../sdk/include/dev/dev.hpp)
+
+| OBSBOT Center setting | Write prefix | Status byte `0x22` |
+|---|---|---|
+| Close | `1b 01 00` | `10` |
+| Standard | `1b 01 01` | `11` |
+| Far | `1b 01 02` | `12` |
+
+Two Windows cycles produced identical commands and readbacks. Linux replay during 1080p60 preview confirmed all three values and preserved the Noise Reduction and Auto Gain settings. The test restored Close. The GUI reads the device's current distance under **Camera Image → Microphone → Radio Distance**.
+
+A live 1080p60 GUI test selected each mode and received stereo PCM in all three. After reconnecting, the GUI read the retained Far value and then restored Close. The test confirmed audio delivery. A controlled comparison of pickup between the three modes remains open.
+
 ## Linux porting candidates
 
 These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
@@ -214,7 +255,7 @@ These are gaps in this app's Meet SE 2 support. Some have standard Linux control
 |---|---|---|
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
-| Built-in microphone configuration | The microphone enumerates as USB audio. The Linux app does not expose Meet SE 2 noise reduction or auto-gain controls. | Inventory ALSA controls, then compare USB AudioClass and vendor Extension Unit traffic for each available setting. |
+| Built-in microphone configuration | The Linux app exposes Noise Reduction, Auto Gain and Radio Distance. ALSA exposes master capture mute and volume. | Capture Disable Microphone in OBSBOT Center and compare it with ALSA mute. Measure how Radio Distance affects pickup under controlled audio conditions. |
 | High-Resolution Mode | OBSBOT describes this separate mode as favoring higher resolutions at up to 60 fps in third-party apps. It was greyed out during the Windows test, so there is no attributed toggle trace. | Capture both positions when Center allows a toggle. Compare the USB descriptors and frame negotiation after reconnect. This toggle was unnecessary for the verified direct 1080p/100 negotiation. |
 | 720p at 120 or 150 fps | OBSBOT lists both rates. The tested USB descriptor exposes at most 60 fps at 720p. | Probe MJPEG format 1, frame 2 with the candidate intervals, read back the result and measure complete 1280 × 720 JPEG frames. |
 | 1080p/100 in OBS and other webcam clients | The GUI captures the rate directly. Standard V4L2 enumeration still lists 60 fps for the physical node. | Test a V4L2 mode quirk or a virtual output that preserves 100 real frames per second. Measure frames at the receiving application. |

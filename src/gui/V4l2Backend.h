@@ -100,23 +100,43 @@ public:
         std::optional<uint16_t> zoomRatio;
     };
 
+    enum class MeetSe2NoiseReduction : uint8_t {
+        Off = 0,
+        Weak = 1,
+        Medium = 2,
+        Strong = 3
+    };
+
+    enum class MeetSe2RadioDistance : uint8_t {
+        Close = 0,
+        Standard = 1,
+        Far = 2
+    };
+
     struct MeetSe2Controls {
         std::optional<bool> hdr;
         std::optional<bool> autoFraming;
         std::optional<MeetSe2FramingMode> framingMode;
         std::optional<int> portraitRotation;
         std::optional<MeetSe2GestureSettings> gestures;
+        std::optional<MeetSe2NoiseReduction> noiseReduction;
+        std::optional<bool> audioAutoGain;
+        std::optional<MeetSe2RadioDistance> radioDistance;
     };
 
     MeetSe2Controls getMeetSe2Controls() const;
     int setMeetSe2HDR(bool enabled) const;
     int setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) const;
     int updateMeetSe2Gestures(const MeetSe2GestureChange &change, MeetSe2GestureSettings &requested) const;
+    int setMeetSe2NoiseReduction(MeetSe2NoiseReduction level) const;
+    int setMeetSe2AudioAutoGain(bool enabled) const;
+    int setMeetSe2RadioDistance(MeetSe2RadioDistance distance) const;
 
 private:
     bool m_configured = false;
     std::string m_devicePath;
     int openDevice() const;
+    int setMeetSe2MicrophoneControl(uint8_t opcode, uint8_t value) const;
     bool queryWhiteBalanceChannels(unsigned long request, WhiteBalanceChannels &channels) const;
 };
 

@@ -153,6 +153,12 @@ private:
     QWidget *m_whiteBalanceChannelControls;
     QSpinBox *m_redBalanceSpinBox;
     QSpinBox *m_blueBalanceSpinBox;
+    QGroupBox *m_microphoneGroupBox;
+    QLabel *m_noiseReductionLabel;
+    QComboBox *m_noiseReductionCombo;
+    QLabel *m_radioDistanceLabel;
+    QComboBox *m_radioDistanceCombo;
+    QCheckBox *m_microphoneAutoGainCheckBox;
     QWidget *m_v4l2ImageControls;
     QFormLayout *m_v4l2ImageLayout;
     QComboBox *m_exposureModeCombo;
@@ -174,6 +180,7 @@ private:
     void updateWhiteBalanceControls(int mode);
     void updateWhiteBalanceKelvinLabel(int value);
     void updateV4l2ImageControls(const CameraController::CameraState &state);
+    void updateMicrophoneControls(const CameraController::CameraState &state);
 
     QGroupBox *m_advancedGroupBox;
 };

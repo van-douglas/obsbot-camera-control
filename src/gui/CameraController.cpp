@@ -242,6 +242,9 @@ void CameraController::connectV4l2(const std::string &devicePath)
     m_currentState.autoFramingEnabled = controls.autoFraming.value_or(false);
     m_currentState.meetSe2FramingMode = controls.framingMode.value_or(m_config.getSettings().meetSe2FramingMode);
     m_currentState.meetSe2Gestures = controls.gestures;
+    m_currentState.meetSe2NoiseReduction = controls.noiseReduction;
+    m_currentState.meetSe2AudioAutoGain = controls.audioAutoGain;
+    m_currentState.meetSe2RadioDistance = controls.radioDistance;
     m_currentState.meetSe2PortraitRotation = controls.portraitRotation.value_or(0);
     refreshV4l2ControlRanges();
     updateV4l2ImageState();
@@ -295,7 +298,9 @@ void CameraController::updateV4l2State()
     if (!m_v4l2.isOpen())
         return;
 
-    if (m_v4l2HdrSupported || m_v4l2AutoFramingSupported) {
+    if (m_v4l2HdrSupported || m_v4l2AutoFramingSupported ||
+        m_currentState.meetSe2NoiseReduction || m_currentState.meetSe2AudioAutoGain ||
+        m_currentState.meetSe2RadioDistance) {
         const auto controls = m_v4l2.getMeetSe2Controls();
         if (m_v4l2HdrSupported && controls.hdr)
             m_currentState.hdrEnabled = *controls.hdr;
@@ -315,6 +320,18 @@ void CameraController::updateV4l2State()
             } else if (m_meetSe2GestureSettle.hasExpired()) {
                 m_currentState.meetSe2Gestures = controls.gestures;
             }
+        }
+        if (controls.noiseReduction) {
+            m_currentState.meetSe2NoiseReduction = controls.noiseReduction;
+            m_cachedState.meetSe2NoiseReduction = controls.noiseReduction;
+        }
+        if (controls.audioAutoGain) {
+            m_currentState.meetSe2AudioAutoGain = controls.audioAutoGain;
+            m_cachedState.meetSe2AudioAutoGain = controls.audioAutoGain;
+        }
+        if (controls.radioDistance) {
+            m_currentState.meetSe2RadioDistance = controls.radioDistance;
+            m_cachedState.meetSe2RadioDistance = controls.radioDistance;
         }
     }
 
@@ -415,6 +432,12 @@ void CameraController::disconnectFromCamera()
             m_v4l2AutoFramingSupported = false;
             m_v4l2AutoFramingSettle = QDeadlineTimer();
             m_currentState.meetSe2Gestures.reset();
+            m_currentState.meetSe2NoiseReduction.reset();
+            m_currentState.meetSe2AudioAutoGain.reset();
+            m_currentState.meetSe2RadioDistance.reset();
+            m_cachedState.meetSe2NoiseReduction.reset();
+            m_cachedState.meetSe2AudioAutoGain.reset();
+            m_cachedState.meetSe2RadioDistance.reset();
             m_meetSe2GestureSettle = QDeadlineTimer();
         } else {
             m_device.reset();
@@ -666,6 +689,54 @@ bool CameraController::setAudioAutoGain(bool enabled)
     }
 
     return success;
+}
+
+bool CameraController::setMeetSe2NoiseReduction(V4l2Backend::MeetSe2NoiseReduction level)
+{
+    if (!m_connected || !m_v4l2Only || !m_currentState.meetSe2NoiseReduction)
+        return false;
+    if (!executeCommand(tr("Set Microphone Noise Reduction"), [this, level]() {
+        return m_v4l2.setMeetSe2NoiseReduction(level);
+    })) {
+        return false;
+    }
+
+    m_currentState.meetSe2NoiseReduction = level;
+    m_cachedState.meetSe2NoiseReduction = level;
+    emit stateChanged(m_currentState);
+    return true;
+}
+
+bool CameraController::setMeetSe2AudioAutoGain(bool enabled)
+{
+    if (!m_connected || !m_v4l2Only || !m_currentState.meetSe2AudioAutoGain.has_value())
+        return false;
+    if (!executeCommand(tr("Set Microphone Auto Gain"), [this, enabled]() {
+        return m_v4l2.setMeetSe2AudioAutoGain(enabled);
+    })) {
+        return false;
+    }
+
+    m_currentState.meetSe2AudioAutoGain = enabled;
+    m_cachedState.meetSe2AudioAutoGain = enabled;
+    emit stateChanged(m_currentState);
+    return true;
+}
+
+bool CameraController::setMeetSe2RadioDistance(V4l2Backend::MeetSe2RadioDistance distance)
+{
+    if (!m_connected || !m_v4l2Only || !m_currentState.meetSe2RadioDistance)
+        return false;
+    if (!executeCommand(tr("Set Microphone Radio Distance"), [this, distance]() {
+        return m_v4l2.setMeetSe2RadioDistance(distance);
+    })) {
+        return false;
+    }
+
+    m_currentState.meetSe2RadioDistance = distance;
+    m_cachedState.meetSe2RadioDistance = distance;
+    emit stateChanged(m_currentState);
+    return true;
 }
 
 bool CameraController::setPanTilt(double pan, double tilt)

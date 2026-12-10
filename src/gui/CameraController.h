@@ -44,6 +44,9 @@ public:
         bool autoZoomEnabled;
         int trackSpeedMode;
         bool audioAutoGainEnabled;
+        std::optional<V4l2Backend::MeetSe2NoiseReduction> meetSe2NoiseReduction;
+        std::optional<bool> meetSe2AudioAutoGain;
+        std::optional<V4l2Backend::MeetSe2RadioDistance> meetSe2RadioDistance;
 
         // PTZ
         double pan;
@@ -126,6 +129,9 @@ public:
     bool setAutoZoom(bool enabled);
     bool setTrackSpeed(int speedMode);
     bool setAudioAutoGain(bool enabled);
+    bool setMeetSe2NoiseReduction(V4l2Backend::MeetSe2NoiseReduction level);
+    bool setMeetSe2AudioAutoGain(bool enabled);
+    bool setMeetSe2RadioDistance(V4l2Backend::MeetSe2RadioDistance distance);
 
     // PTZ controls
     bool setPanTilt(double pan, double tilt);

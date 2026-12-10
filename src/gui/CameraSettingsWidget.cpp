@@ -232,6 +232,50 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     connect(m_blueBalanceSpinBox, &QSpinBox::valueChanged, this, setChannels);
 
     layout->addWidget(imageGroupBox);
+
+    m_microphoneGroupBox = new QGroupBox(tr("Microphone"), this);
+    auto *microphoneLayout = new QFormLayout(m_microphoneGroupBox);
+    m_noiseReductionCombo = new QComboBox(m_microphoneGroupBox);
+    using NoiseReduction = V4l2Backend::MeetSe2NoiseReduction;
+    m_noiseReductionCombo->addItem(tr("Off"), static_cast<int>(NoiseReduction::Off));
+    m_noiseReductionCombo->addItem(tr("Weak"), static_cast<int>(NoiseReduction::Weak));
+    m_noiseReductionCombo->addItem(tr("Medium"), static_cast<int>(NoiseReduction::Medium));
+    m_noiseReductionCombo->addItem(tr("Strong"), static_cast<int>(NoiseReduction::Strong));
+    m_noiseReductionLabel = new QLabel(tr("Noise reduction"), m_microphoneGroupBox);
+    m_noiseReductionLabel->setBuddy(m_noiseReductionCombo);
+    microphoneLayout->addRow(m_noiseReductionLabel, m_noiseReductionCombo);
+
+    m_radioDistanceCombo = new QComboBox(m_microphoneGroupBox);
+    using RadioDistance = V4l2Backend::MeetSe2RadioDistance;
+    m_radioDistanceCombo->addItem(tr("Close"), static_cast<int>(RadioDistance::Close));
+    m_radioDistanceCombo->addItem(tr("Standard"), static_cast<int>(RadioDistance::Standard));
+    m_radioDistanceCombo->addItem(tr("Far"), static_cast<int>(RadioDistance::Far));
+    m_radioDistanceCombo->setToolTip(tr("Select a pickup distance for the built-in microphone."));
+    m_radioDistanceLabel = new QLabel(tr("Radio Distance"), m_microphoneGroupBox);
+    m_radioDistanceLabel->setBuddy(m_radioDistanceCombo);
+    microphoneLayout->addRow(m_radioDistanceLabel, m_radioDistanceCombo);
+
+    m_microphoneAutoGainCheckBox = new QCheckBox(tr("Auto Gain"), m_microphoneGroupBox);
+    m_microphoneAutoGainCheckBox->setToolTip(tr("Adjust the built-in microphone's gain automatically."));
+    microphoneLayout->addRow(m_microphoneAutoGainCheckBox);
+    layout->addWidget(m_microphoneGroupBox);
+    m_microphoneGroupBox->hide();
+
+    connect(m_noiseReductionCombo, &QComboBox::activated, this, [this](int index) {
+        const auto level = static_cast<NoiseReduction>(m_noiseReductionCombo->itemData(index).toInt());
+        if (!m_controller->setMeetSe2NoiseReduction(level))
+            updateMicrophoneControls(m_controller->getCurrentState());
+    });
+    connect(m_radioDistanceCombo, &QComboBox::activated, this, [this](int index) {
+        const auto distance = static_cast<RadioDistance>(m_radioDistanceCombo->itemData(index).toInt());
+        if (!m_controller->setMeetSe2RadioDistance(distance))
+            updateMicrophoneControls(m_controller->getCurrentState());
+    });
+    connect(m_microphoneAutoGainCheckBox, &QCheckBox::toggled, this, [this](bool enabled) {
+        if (!m_controller->setMeetSe2AudioAutoGain(enabled))
+            updateMicrophoneControls(m_controller->getCurrentState());
+    });
+
     layout->addStretch();
 }
 
@@ -385,6 +429,7 @@ void CameraSettingsWidget::updateFromState(const CameraController::CameraState &
 {
     applyControlRanges();
     updateV4l2ImageControls(state);
+    updateMicrophoneControls(state);
 
     // Only update if state differs, not user-initiated, command timer expired, and not settling
     bool commandInFlight = m_commandTimer->isActive();
@@ -537,6 +582,7 @@ void CameraSettingsWidget::updateWhiteBalanceControls(int mode)
 
 void CameraSettingsWidget::refreshV4l2ImageControls()
 {
+    m_microphoneGroupBox->hide();
     const QSignalBlocker exposureBlocker(m_exposureModeCombo);
     const QSignalBlocker shutterBlocker(m_shutterTimeSpinBox);
     const QSignalBlocker frequencyBlocker(m_powerLineFrequencyCombo);
@@ -640,6 +686,29 @@ void CameraSettingsWidget::updateV4l2ImageControls(const CameraController::Camer
     updateSpinBox(m_backlightCompensationSpinBox, state.backlightCompensation);
     if (state.hue)
         updateSpinBox(m_hueSpinBox, *state.hue);
+}
+
+void CameraSettingsWidget::updateMicrophoneControls(const CameraController::CameraState &state)
+{
+    const bool hasNoiseReduction = state.meetSe2NoiseReduction.has_value();
+    const bool hasAutoGain = state.meetSe2AudioAutoGain.has_value();
+    const bool hasRadioDistance = state.meetSe2RadioDistance.has_value();
+    m_noiseReductionLabel->setVisible(hasNoiseReduction);
+    m_noiseReductionCombo->setVisible(hasNoiseReduction);
+    m_microphoneAutoGainCheckBox->setVisible(hasAutoGain);
+    m_radioDistanceLabel->setVisible(hasRadioDistance);
+    m_radioDistanceCombo->setVisible(hasRadioDistance);
+    m_microphoneGroupBox->setVisible(hasNoiseReduction || hasAutoGain || hasRadioDistance);
+
+    const QSignalBlocker noiseBlocker(m_noiseReductionCombo);
+    const QSignalBlocker gainBlocker(m_microphoneAutoGainCheckBox);
+    const QSignalBlocker distanceBlocker(m_radioDistanceCombo);
+    if (hasNoiseReduction)
+        m_noiseReductionCombo->setCurrentIndex(m_noiseReductionCombo->findData(static_cast<int>(*state.meetSe2NoiseReduction)));
+    if (hasAutoGain)
+        m_microphoneAutoGainCheckBox->setChecked(*state.meetSe2AudioAutoGain);
+    if (hasRadioDistance)
+        m_radioDistanceCombo->setCurrentIndex(m_radioDistanceCombo->findData(static_cast<int>(*state.meetSe2RadioDistance)));
 }
 
 void CameraSettingsWidget::setV4l2Mode(bool v4l2Only, bool hdrSupported)
