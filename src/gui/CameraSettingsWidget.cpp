@@ -4,6 +4,7 @@
 #include <QLabel>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QMessageBox>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStringList>
@@ -258,6 +259,8 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     m_microphoneAutoGainCheckBox = new QCheckBox(tr("Auto Gain"), m_microphoneGroupBox);
     m_microphoneAutoGainCheckBox->setToolTip(tr("Adjust the built-in microphone's gain automatically."));
     microphoneLayout->addRow(m_microphoneAutoGainCheckBox);
+    m_disableMicrophoneCheckBox = new QCheckBox(tr("Disable Microphone"), m_microphoneGroupBox);
+    microphoneLayout->addRow(m_disableMicrophoneCheckBox);
     layout->addWidget(m_microphoneGroupBox);
     m_microphoneGroupBox->hide();
 
@@ -273,6 +276,13 @@ CameraSettingsWidget::CameraSettingsWidget(CameraController *controller, QWidget
     });
     connect(m_microphoneAutoGainCheckBox, &QCheckBox::toggled, this, [this](bool enabled) {
         if (!m_controller->setMeetSe2AudioAutoGain(enabled))
+            updateMicrophoneControls(m_controller->getCurrentState());
+    });
+    connect(m_disableMicrophoneCheckBox, &QCheckBox::clicked, this, [this](bool disabled) {
+        const auto answer = QMessageBox::question(this, tr("Restart Webcam"),
+            tr("Changing this setting will restart the webcam and interrupt video and audio for about 15 seconds. Continue?"),
+            QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel);
+        if (answer != QMessageBox::Yes || !m_controller->setMeetSe2MicrophoneEnabled(!disabled))
             updateMicrophoneControls(m_controller->getCurrentState());
     });
 
@@ -693,22 +703,27 @@ void CameraSettingsWidget::updateMicrophoneControls(const CameraController::Came
     const bool hasNoiseReduction = state.meetSe2NoiseReduction.has_value();
     const bool hasAutoGain = state.meetSe2AudioAutoGain.has_value();
     const bool hasRadioDistance = state.meetSe2RadioDistance.has_value();
+    const bool hasMicrophoneEnabled = state.meetSe2MicrophoneEnabled.has_value();
     m_noiseReductionLabel->setVisible(hasNoiseReduction);
     m_noiseReductionCombo->setVisible(hasNoiseReduction);
     m_microphoneAutoGainCheckBox->setVisible(hasAutoGain);
     m_radioDistanceLabel->setVisible(hasRadioDistance);
     m_radioDistanceCombo->setVisible(hasRadioDistance);
-    m_microphoneGroupBox->setVisible(hasNoiseReduction || hasAutoGain || hasRadioDistance);
+    m_disableMicrophoneCheckBox->setVisible(hasMicrophoneEnabled);
+    m_microphoneGroupBox->setVisible(hasNoiseReduction || hasAutoGain || hasRadioDistance || hasMicrophoneEnabled);
 
     const QSignalBlocker noiseBlocker(m_noiseReductionCombo);
     const QSignalBlocker gainBlocker(m_microphoneAutoGainCheckBox);
     const QSignalBlocker distanceBlocker(m_radioDistanceCombo);
+    const QSignalBlocker disableBlocker(m_disableMicrophoneCheckBox);
     if (hasNoiseReduction)
         m_noiseReductionCombo->setCurrentIndex(m_noiseReductionCombo->findData(static_cast<int>(*state.meetSe2NoiseReduction)));
     if (hasAutoGain)
         m_microphoneAutoGainCheckBox->setChecked(*state.meetSe2AudioAutoGain);
     if (hasRadioDistance)
         m_radioDistanceCombo->setCurrentIndex(m_radioDistanceCombo->findData(static_cast<int>(*state.meetSe2RadioDistance)));
+    if (hasMicrophoneEnabled)
+        m_disableMicrophoneCheckBox->setChecked(!*state.meetSe2MicrophoneEnabled);
 }
 
 void CameraSettingsWidget::setV4l2Mode(bool v4l2Only, bool hdrSupported)

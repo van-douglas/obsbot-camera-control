@@ -41,6 +41,7 @@ V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
     const uint8_t distance = status[0x22] & 0x0f;
     if (distance <= static_cast<uint8_t>(V4l2Backend::MeetSe2RadioDistance::Far))
         controls.radioDistance = static_cast<V4l2Backend::MeetSe2RadioDistance>(distance);
+    controls.microphoneEnabled = (status[0x22] & 0x10) != 0;
     switch (status[0x0c]) {
         case 0x02: controls.portraitRotation = -90; break;
         case 0x05: controls.portraitRotation = 90; break;
@@ -109,7 +110,7 @@ int V4l2Backend::openDevice() const
     return ::open(m_devicePath.c_str(), O_RDWR | O_NONBLOCK);
 }
 
-std::string V4l2Backend::findObsbotDevice()
+std::string V4l2Backend::findObsbotDevice(const std::string &meetSe2Port)
 {
     DIR *dir = opendir("/dev");
     if (!dir)
@@ -122,6 +123,8 @@ std::string V4l2Backend::findObsbotDevice()
             continue;
 
         std::string path = "/dev/" + name;
+        if (!meetSe2Port.empty() && meetSe2UsbPort(path) != meetSe2Port)
+            continue;
         int fd = ::open(path.c_str(), O_RDWR | O_NONBLOCK);
         if (fd < 0)
             continue;
@@ -142,7 +145,7 @@ std::string V4l2Backend::findObsbotDevice()
     return {};
 }
 
-std::string V4l2Backend::meetSe2UsbAddress(const std::string &devicePath)
+std::string V4l2Backend::meetSe2UsbPort(const std::string &devicePath)
 {
     namespace fs = std::filesystem;
     std::error_code error;
@@ -150,11 +153,21 @@ std::string V4l2Backend::meetSe2UsbAddress(const std::string &devicePath)
     if (error || device.compare(0, 5, "video") != 0)
         return {};
 
-    const auto usbPath = fs::path("/sys/class/video4linux") / device / "device" / "..";
+    const auto usbPath = fs::canonical(fs::path("/sys/class/video4linux") / device / "device" / "..", error);
+    if (error)
+        return {};
     std::string vendor, product;
     std::ifstream(usbPath / "idVendor") >> vendor;
     std::ifstream(usbPath / "idProduct") >> product;
     if (vendor != "3564" || product != "ff09")
+        return {};
+    return usbPath.string();
+}
+
+std::string V4l2Backend::meetSe2UsbAddress(const std::string &devicePath)
+{
+    const std::filesystem::path usbPath = meetSe2UsbPort(devicePath);
+    if (usbPath.empty())
         return {};
 
     int bus = 0;
@@ -286,6 +299,11 @@ int V4l2Backend::setMeetSe2RadioDistance(MeetSe2RadioDistance distance) const
     if (value > static_cast<uint8_t>(MeetSe2RadioDistance::Far))
         return -EINVAL;
     return setMeetSe2MicrophoneControl(0x1b, value);
+}
+
+int V4l2Backend::setMeetSe2MicrophoneEnabled(bool enabled) const
+{
+    return setMeetSe2MicrophoneControl(0x1c, static_cast<uint8_t>(enabled));
 }
 
 int V4l2Backend::setMeetSe2MicrophoneControl(uint8_t opcode, uint8_t value) const

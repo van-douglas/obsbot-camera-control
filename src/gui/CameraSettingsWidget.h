@@ -159,6 +159,7 @@ private:
     QLabel *m_radioDistanceLabel;
     QComboBox *m_radioDistanceCombo;
     QCheckBox *m_microphoneAutoGainCheckBox;
+    QCheckBox *m_disableMicrophoneCheckBox;
     QWidget *m_v4l2ImageControls;
     QFormLayout *m_v4l2ImageLayout;
     QComboBox *m_exposureModeCombo;

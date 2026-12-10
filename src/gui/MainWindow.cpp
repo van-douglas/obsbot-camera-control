@@ -173,6 +173,10 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::onCameraConnected);
     connect(m_controller, &CameraController::cameraDisconnected,
             this, &MainWindow::onCameraDisconnected);
+    connect(m_controller, &CameraController::meetSe2MicrophoneRestartStarted,
+            this, &MainWindow::onMeetSe2MicrophoneRestartStarted);
+    connect(m_controller, &CameraController::meetSe2MicrophoneRestartFinished,
+            this, &MainWindow::onMeetSe2MicrophoneRestartFinished);
     connect(m_controller, &CameraController::stateChanged,
             this, &MainWindow::onStateChanged);
     connect(m_controller, &CameraController::commandFailed,
@@ -1152,9 +1156,11 @@ void MainWindow::onCameraDisconnected()
     m_settingsWidget->refreshV4l2ImageControls();
     updateMeetSe2ControlAvailability();
     m_isCameraSwitch = false;
-    m_deviceInfoLabel->setText("❌ Camera Disconnected");
     updateStatusBanner(false);
-    m_statusLabel->setText("Status: Not connected");
+    m_deviceInfoLabel->setText(m_meetSe2MicrophoneRestarting
+        ? tr("Restarting webcam…") : tr("❌ Camera Disconnected"));
+    m_statusLabel->setText(m_meetSe2MicrophoneRestarting
+        ? tr("Waiting for the webcam to reconnect…") : tr("Status: Not connected"));
     m_cameraWarningLabel->setVisible(false);
     m_cameraWarningLabel->setText("");
 
@@ -1166,6 +1172,40 @@ void MainWindow::onCameraDisconnected()
         m_previewToggleButton->setChecked(false);
     } else {
         updatePreviewControls();
+    }
+}
+
+void MainWindow::onMeetSe2MicrophoneRestartStarted()
+{
+    m_meetSe2MicrophoneRestarting = true;
+    m_restorePreviewAfterMicrophoneRestart = m_previewToggleButton->isChecked();
+    m_restoreDetachedPreviewAfterMicrophoneRestart = m_previewDetached;
+    m_previewToggleButton->setEnabled(false);
+    m_reconnectButton->setEnabled(false);
+    if (m_cameraSelectorCombo)
+        m_cameraSelectorCombo->setEnabled(false);
+}
+
+void MainWindow::onMeetSe2MicrophoneRestartFinished(const QString &error)
+{
+    m_meetSe2MicrophoneRestarting = false;
+    m_previewToggleButton->setEnabled(true);
+    m_reconnectButton->setEnabled(true);
+    populateCameraSelector();
+
+    if (m_controller->isConnected()) {
+        if (m_restorePreviewAfterMicrophoneRestart) {
+            m_previewToggleButton->setChecked(true);
+            if (m_previewToggleButton->isChecked() && m_restoreDetachedPreviewAfterMicrophoneRestart)
+                m_detachPreviewButton->setChecked(true);
+        }
+    } else {
+        m_deviceInfoLabel->setText(tr("❌ Camera Disconnected"));
+        m_statusLabel->setText(tr("Status: Not connected"));
+    }
+    if (!error.isEmpty()) {
+        m_cameraWarningLabel->setText(error);
+        m_cameraWarningLabel->setVisible(true);
     }
 }
 
@@ -1660,7 +1700,7 @@ void MainWindow::populateCameraSelector()
     } else {
         for (const auto &cam : std::as_const(m_detectedCameras))
             m_cameraSelectorCombo->addItem(cam.label);
-        m_cameraSelectorCombo->setEnabled(true);
+        m_cameraSelectorCombo->setEnabled(!m_meetSe2MicrophoneRestarting);
     }
     m_cameraSelectorCombo->blockSignals(false);
 

@@ -28,7 +28,8 @@ public:
     bool isOpen() const { return m_configured; }
     std::string devicePath() const { return m_devicePath; }
 
-    static std::string findObsbotDevice();
+    static std::string findObsbotDevice(const std::string &meetSe2Port = {});
+    static std::string meetSe2UsbPort(const std::string &devicePath);
     static std::string meetSe2UsbAddress(const std::string &devicePath);
     std::string cardName() const;
 
@@ -122,6 +123,7 @@ public:
         std::optional<MeetSe2NoiseReduction> noiseReduction;
         std::optional<bool> audioAutoGain;
         std::optional<MeetSe2RadioDistance> radioDistance;
+        std::optional<bool> microphoneEnabled;
     };
 
     MeetSe2Controls getMeetSe2Controls() const;
@@ -131,6 +133,7 @@ public:
     int setMeetSe2NoiseReduction(MeetSe2NoiseReduction level) const;
     int setMeetSe2AudioAutoGain(bool enabled) const;
     int setMeetSe2RadioDistance(MeetSe2RadioDistance distance) const;
+    int setMeetSe2MicrophoneEnabled(bool enabled) const;
 
 private:
     bool m_configured = false;

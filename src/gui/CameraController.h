@@ -47,6 +47,7 @@ public:
         std::optional<V4l2Backend::MeetSe2NoiseReduction> meetSe2NoiseReduction;
         std::optional<bool> meetSe2AudioAutoGain;
         std::optional<V4l2Backend::MeetSe2RadioDistance> meetSe2RadioDistance;
+        std::optional<bool> meetSe2MicrophoneEnabled;
 
         // PTZ
         double pan;
@@ -132,6 +133,7 @@ public:
     bool setMeetSe2NoiseReduction(V4l2Backend::MeetSe2NoiseReduction level);
     bool setMeetSe2AudioAutoGain(bool enabled);
     bool setMeetSe2RadioDistance(V4l2Backend::MeetSe2RadioDistance distance);
+    bool setMeetSe2MicrophoneEnabled(bool enabled);
 
     // PTZ controls
     bool setPanTilt(double pan, double tilt);
@@ -202,6 +204,8 @@ public:
 signals:
     void cameraConnected(const CameraInfo &info);
     void cameraDisconnected();
+    void meetSe2MicrophoneRestartStarted();
+    void meetSe2MicrophoneRestartFinished(const QString &error);
     void stateChanged(const CameraState &state);
     void commandFailed(const QString &description, int errorCode);
     void configLoaded();  // Emitted after config is successfully loaded
@@ -215,6 +219,14 @@ private:
     bool m_v4l2AutoFramingSupported = false;
     QDeadlineTimer m_v4l2AutoFramingSettle;
     QDeadlineTimer m_meetSe2GestureSettle;
+    struct MeetSe2MicrophoneRestart {
+        std::string usbPort;
+        std::string oldAddress;
+        bool enabled;
+        QDeadlineTimer deadline;
+    };
+    std::optional<MeetSe2MicrophoneRestart> m_meetSe2MicrophoneRestart;
+    QTimer m_meetSe2MicrophoneRestartTimer;
     struct PortraitRotationRead {
         quint64 revision;
         std::optional<int> degrees;
@@ -257,6 +269,8 @@ private:
     void closeSdk();
     void tryV4l2Fallback();
     void connectV4l2(const std::string &devicePath);
+    void pollMeetSe2MicrophoneRestart();
+    void finishMeetSe2MicrophoneRestart(const QString &error);
     void refreshV4l2ControlRanges();
     void updateV4l2ImageState();
     void restoreV4l2ExposureDependentSettings(const Config::CameraSettings &settings);

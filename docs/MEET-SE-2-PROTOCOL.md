@@ -235,7 +235,7 @@ With video closed, a separate direct ALSA test stayed in the running PCM state f
 
 ### Microphone Radio Distance
 
-OBSBOT Center uses Extension Unit 2, selector 6, with the same 60-byte `SET_CUR` setup packet as the other microphone settings. The payload is opcode `0x1b`, argument length `0x01`, and the distance value, followed by 57 zeros. The low nibble of status byte `0x22` reports the distance. The tested unit reported `0x10` in the upper nibble throughout. The bundled SDK describes bit 4 as the USB audio enable flag. [Bundled SDK status fields](../sdk/include/dev/dev.hpp)
+OBSBOT Center uses Extension Unit 2, selector 6, with the same 60-byte `SET_CUR` setup packet as the other microphone settings. The payload is opcode `0x1b`, argument length `0x01`, and the distance value, followed by 57 zeros. The low nibble of status byte `0x22` reports the distance. The microphone was enabled throughout the distance test, so its enable bit was set in each reading below.
 
 | OBSBOT Center setting | Write prefix | Status byte `0x22` |
 |---|---|---|
@@ -247,6 +247,21 @@ Two Windows cycles produced identical commands and readbacks. Linux replay durin
 
 A live 1080p60 GUI test selected each mode and received stereo PCM in all three. After reconnecting, the GUI read the retained Far value and then restored Close. The test confirmed audio delivery. A controlled comparison of pickup between the three modes remains open.
 
+### Disable Microphone
+
+OBSBOT Center sends a 60-byte `SET_CUR` to Extension Unit 2, selector 6, with setup bytes `21 01 00 06 00 02 3c 00`. The payload is opcode `0x1c`, argument length `0x01`, and the USB audio enable value, followed by 57 zeros. Bit 4 of status byte `0x22` in the selector's `GET_CUR` reply reports whether USB audio is enabled. The Radio Distance nibble is independent. [Bundled SDK status fields](../sdk/include/dev/dev.hpp)
+
+| Disable Microphone checkbox | Write prefix | Status byte `0x22` with Radio Distance at Far |
+|---|---|---|
+| Checked | `1c 01 00` | `02` |
+| Unchecked | `1c 01 01` | `12` |
+
+Both writes triggered a USB disconnect, followed about 15–16 seconds later by re-enumeration with the same VID/PID (`3564:ff09`) and a new USB address on the same port. The Linux host saw four interfaces with audio enabled and two video interfaces with audio disabled. Disabling removed the ALSA capture device, and re-enabling restored it. This setting changes which USB interfaces the camera exposes.
+
+The GUI asks for confirmation before either change under **Camera Image → Microphone → Disable Microphone**, reconnects to the Meet SE 2 on the same USB port, and reads back the microphone state after it returns.
+
+A Linux GUI test canceled each change and confirmed the existing USB connection stayed active. After confirming each change, the 1080p60 preview resumed in about 18 seconds. ALSA stereo PCM capture worked before disabling and after re-enabling. Radio Distance, Noise Reduction and Auto Gain retained their values.
+
 ## Linux porting candidates
 
 These are gaps in this app's Meet SE 2 support. Some have standard Linux controls or work in the camera itself. The remaining work is exposing the controls or verifying how the camera configures them.
@@ -255,7 +270,7 @@ These are gaps in this app's Meet SE 2 support. Some have standard Linux control
 |---|---|---|
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
-| Built-in microphone configuration | The Linux app exposes Noise Reduction, Auto Gain and Radio Distance. ALSA exposes master capture mute and volume. | Capture Disable Microphone in OBSBOT Center and compare it with ALSA mute. Measure how Radio Distance affects pickup under controlled audio conditions. |
+| Built-in microphone configuration | The Linux app exposes Noise Reduction, Auto Gain, Radio Distance and Disable Microphone. ALSA exposes master capture mute and volume while the microphone is enabled. | Measure how Radio Distance affects pickup under controlled audio conditions. |
 | High-Resolution Mode | OBSBOT describes this separate mode as favoring higher resolutions at up to 60 fps in third-party apps. It was greyed out during the Windows test, so there is no attributed toggle trace. | Capture both positions when Center allows a toggle. Compare the USB descriptors and frame negotiation after reconnect. This toggle was unnecessary for the verified direct 1080p/100 negotiation. |
 | 720p at 120 or 150 fps | OBSBOT lists both rates. The tested USB descriptor exposes at most 60 fps at 720p. | Probe MJPEG format 1, frame 2 with the candidate intervals, read back the result and measure complete 1280 × 720 JPEG frames. |
 | 1080p/100 in OBS and other webcam clients | The GUI captures the rate directly. Standard V4L2 enumeration still lists 60 fps for the physical node. | Test a V4L2 mode quirk or a virtual output that preserves 100 real frames per second. Measure frames at the receiving application. |

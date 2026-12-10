@@ -30,6 +30,10 @@ CameraController::CameraController(QObject *parent)
     m_settlingTimer = new QTimer(this);
     m_settlingTimer->setSingleShot(true);
 
+    m_meetSe2MicrophoneRestartTimer.setInterval(500);
+    connect(&m_meetSe2MicrophoneRestartTimer, &QTimer::timeout,
+            this, &CameraController::pollMeetSe2MicrophoneRestart);
+
     connect(&m_portraitRotationRead, &QFutureWatcher<PortraitRotationRead>::finished, this, [this] {
         m_portraitRotationReadPending = false;
         const auto reading = m_portraitRotationRead.result();
@@ -68,6 +72,8 @@ void CameraController::connectToCamera()
 
 void CameraController::connectToCamera(const QString &devicePath)
 {
+    if (m_meetSe2MicrophoneRestart)
+        return;
     m_selectedDevicePath = devicePath;
 
     // Once the V4L2 fallback has closed the SDK it never reports a device again
@@ -245,6 +251,7 @@ void CameraController::connectV4l2(const std::string &devicePath)
     m_currentState.meetSe2NoiseReduction = controls.noiseReduction;
     m_currentState.meetSe2AudioAutoGain = controls.audioAutoGain;
     m_currentState.meetSe2RadioDistance = controls.radioDistance;
+    m_currentState.meetSe2MicrophoneEnabled = controls.microphoneEnabled;
     m_currentState.meetSe2PortraitRotation = controls.portraitRotation.value_or(0);
     refreshV4l2ControlRanges();
     updateV4l2ImageState();
@@ -300,7 +307,7 @@ void CameraController::updateV4l2State()
 
     if (m_v4l2HdrSupported || m_v4l2AutoFramingSupported ||
         m_currentState.meetSe2NoiseReduction || m_currentState.meetSe2AudioAutoGain ||
-        m_currentState.meetSe2RadioDistance) {
+        m_currentState.meetSe2RadioDistance || m_currentState.meetSe2MicrophoneEnabled) {
         const auto controls = m_v4l2.getMeetSe2Controls();
         if (m_v4l2HdrSupported && controls.hdr)
             m_currentState.hdrEnabled = *controls.hdr;
@@ -332,6 +339,10 @@ void CameraController::updateV4l2State()
         if (controls.radioDistance) {
             m_currentState.meetSe2RadioDistance = controls.radioDistance;
             m_cachedState.meetSe2RadioDistance = controls.radioDistance;
+        }
+        if (controls.microphoneEnabled) {
+            m_currentState.meetSe2MicrophoneEnabled = controls.microphoneEnabled;
+            m_cachedState.meetSe2MicrophoneEnabled = controls.microphoneEnabled;
         }
     }
 
@@ -419,6 +430,8 @@ void CameraController::updateV4l2ImageState()
 
 void CameraController::disconnectFromCamera()
 {
+    if (m_meetSe2MicrophoneRestart)
+        finishMeetSe2MicrophoneRestart({});
     if (m_sdkGraceTimer) m_sdkGraceTimer->stop();
     if (m_v4l2ScanTimer) m_v4l2ScanTimer->stop();
     m_sdkGraceElapsedMs = 0;
@@ -435,9 +448,11 @@ void CameraController::disconnectFromCamera()
             m_currentState.meetSe2NoiseReduction.reset();
             m_currentState.meetSe2AudioAutoGain.reset();
             m_currentState.meetSe2RadioDistance.reset();
+            m_currentState.meetSe2MicrophoneEnabled.reset();
             m_cachedState.meetSe2NoiseReduction.reset();
             m_cachedState.meetSe2AudioAutoGain.reset();
             m_cachedState.meetSe2RadioDistance.reset();
+            m_cachedState.meetSe2MicrophoneEnabled.reset();
             m_meetSe2GestureSettle = QDeadlineTimer();
         } else {
             m_device.reset();
@@ -737,6 +752,67 @@ bool CameraController::setMeetSe2RadioDistance(V4l2Backend::MeetSe2RadioDistance
     m_cachedState.meetSe2RadioDistance = distance;
     emit stateChanged(m_currentState);
     return true;
+}
+
+bool CameraController::setMeetSe2MicrophoneEnabled(bool enabled)
+{
+    if (!m_connected || !m_v4l2Only || !m_currentState.meetSe2MicrophoneEnabled)
+        return false;
+    if (m_currentState.meetSe2MicrophoneEnabled == enabled)
+        return true;
+
+    const auto devicePath = m_v4l2.devicePath();
+    const auto usbPort = V4l2Backend::meetSe2UsbPort(devicePath);
+    const auto oldAddress = V4l2Backend::meetSe2UsbAddress(devicePath);
+    if (!executeCommand(tr("Change Microphone State"), [this, enabled, &usbPort, &oldAddress]() {
+        if (usbPort.empty() || oldAddress.empty())
+            return -ENODEV;
+        return m_v4l2.setMeetSe2MicrophoneEnabled(enabled);
+    })) {
+        return false;
+    }
+
+    emit meetSe2MicrophoneRestartStarted();
+    disconnectFromCamera();
+    m_meetSe2MicrophoneRestart = MeetSe2MicrophoneRestart{usbPort, oldAddress, enabled, QDeadlineTimer(45000)};
+    m_meetSe2MicrophoneRestartTimer.start();
+    return true;
+}
+
+void CameraController::pollMeetSe2MicrophoneRestart()
+{
+    const auto &restart = *m_meetSe2MicrophoneRestart;
+    if (restart.deadline.hasExpired()) {
+        finishMeetSe2MicrophoneRestart(tr("The webcam did not reconnect after the microphone setting changed."));
+        return;
+    }
+
+    const auto path = V4l2Backend::findObsbotDevice(restart.usbPort);
+    if (path.empty())
+        return;
+    // The old video node can still be present while the firmware prepares to restart.
+    const auto address = V4l2Backend::meetSe2UsbAddress(path);
+    if (address.empty() || address == restart.oldAddress)
+        return;
+
+    V4l2Backend camera;
+    if (!camera.open(path) || !camera.getMeetSe2Controls().microphoneEnabled)
+        return;
+
+    const bool enabled = restart.enabled;
+    connectV4l2(path);
+    if (!m_connected)
+        return;
+
+    finishMeetSe2MicrophoneRestart(m_currentState.meetSe2MicrophoneEnabled == enabled
+        ? QString{} : tr("The webcam reconnected, but its microphone setting did not match the requested value."));
+}
+
+void CameraController::finishMeetSe2MicrophoneRestart(const QString &error)
+{
+    m_meetSe2MicrophoneRestartTimer.stop();
+    m_meetSe2MicrophoneRestart.reset();
+    emit meetSe2MicrophoneRestartFinished(error);
 }
 
 bool CameraController::setPanTilt(double pan, double tilt)
