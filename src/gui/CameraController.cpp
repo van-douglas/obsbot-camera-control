@@ -216,9 +216,9 @@ void CameraController::tryV4l2Fallback()
     m_v4l2ScanTimer->start(3000);
 }
 
-void CameraController::connectV4l2(const std::string &devicePath)
+void CameraController::connectV4l2(const std::string &devicePath, bool initializeWhiteBalance)
 {
-    if (!m_v4l2.open(devicePath))
+    if (m_connected || !m_v4l2.open(devicePath))
         return;
 
     // V4L2 owns the camera from here on. Closing the SDK is permanent for this
@@ -256,8 +256,10 @@ void CameraController::connectV4l2(const std::string &devicePath)
     refreshV4l2ControlRanges();
     updateV4l2ImageState();
 
-    m_v4l2.setWhiteBalanceAuto(false);
-    m_v4l2.setWhiteBalanceTemperature(kDefaultWhiteBalanceKelvin);
+    if (initializeWhiteBalance) {
+        m_v4l2.setWhiteBalanceAuto(false);
+        m_v4l2.setWhiteBalanceTemperature(kDefaultWhiteBalanceKelvin);
+    }
 
     emit cameraConnected(m_cameraInfo);
     updateV4l2State();
@@ -905,6 +907,8 @@ bool CameraController::setHDR(bool enabled)
             return m_v4l2.setMeetSe2HDR(enabled);
         });
         if (success) {
+            if (m_currentState.hdrEnabled != enabled)
+                emit meetSe2HdrChanged();
             m_currentState.hdrEnabled = enabled;
             m_cachedState.hdrEnabled = enabled;
             emit stateChanged(m_currentState);

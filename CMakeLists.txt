@@ -72,6 +72,15 @@ target_link_libraries(obsbot-gui PRIVATE
     dev
 )
 
+# Use the SIMD conversion when libyuv development files are installed.
+find_path(LIBYUV_INCLUDE_DIR libyuv/convert_from_argb.h)
+find_library(LIBYUV_LIBRARY yuv)
+if(LIBYUV_INCLUDE_DIR AND LIBYUV_LIBRARY)
+    target_include_directories(obsbot-gui PRIVATE ${LIBYUV_INCLUDE_DIR})
+    target_link_libraries(obsbot-gui PRIVATE ${LIBYUV_LIBRARY})
+    target_compile_definitions(obsbot-gui PRIVATE OBSBOT_HAVE_LIBYUV)
+endif()
+
 target_compile_definitions(obsbot-gui PRIVATE
     $<$<CONFIG:Debug>:OBSBOT_DEBUG_GEOMETRY>
 )
@@ -79,6 +88,8 @@ target_compile_definitions(obsbot-gui PRIVATE
 # CLI Application
 add_executable(obsbot-cli
     src/cli/meet2_test.cpp
+    src/gui/CameraController.cpp
+    src/gui/CameraController.h
     src/common/Config.cpp
     src/common/Config.h
     src/gui/V4l2Backend.cpp
@@ -96,6 +107,8 @@ target_link_directories(obsbot-cli PRIVATE
 )
 
 target_link_libraries(obsbot-cli PRIVATE
+    Qt6::Core
+    Qt6::Concurrent
     dev
 )
 
@@ -110,3 +123,25 @@ set_target_properties(obsbot-cli PROPERTIES
     BUILD_RPATH "${SDK_LIB_DIR}"
     INSTALL_RPATH "/usr/lib"
 )
+
+option(OBSBOT_BUILD_OBS_SOURCE "Build the Meet SE 2 direct USB source for OBS Studio" OFF)
+if(OBSBOT_BUILD_OBS_SOURCE)
+    find_package(libobs CONFIG REQUIRED)
+    add_library(obsbot-meet-se2 MODULE
+        src/obs/MeetSe2Source.cpp
+        src/gui/MeetSe2Preview.cpp
+        src/gui/V4l2Backend.cpp
+    )
+    target_include_directories(obsbot-meet-se2 PRIVATE src/gui src/common)
+    target_link_libraries(obsbot-meet-se2 PRIVATE OBS::libobs Qt6::Gui)
+    set_target_properties(obsbot-meet-se2 PROPERTIES PREFIX "")
+endif()
+
+# Explicit target because running this check takes the webcam streaming interface.
+add_executable(meet-se2-capture-check EXCLUDE_FROM_ALL
+    src/cli/meet_se2_capture_check.cpp
+    src/gui/MeetSe2Preview.cpp
+    src/gui/V4l2Backend.cpp
+)
+target_include_directories(meet-se2-capture-check PRIVATE src/gui src/common)
+target_link_libraries(meet-se2-capture-check PRIVATE Qt6::Gui)

@@ -187,13 +187,27 @@ MainWindow::MainWindow(QWidget *parent)
             this, &MainWindow::onVirtualCameraError);
 
     m_meetSe2PreviewSettleTimer.setSingleShot(true);
-    m_meetSe2PreviewSettleTimer.setInterval(2000);
+    m_meetSe2PreviewSettleTimer.setInterval(3000);
     connect(&m_meetSe2PreviewSettleTimer, &QTimer::timeout, this, &MainWindow::finishMeetSe2PreviewSettling);
     m_meetSe2OrientationTimer.setInterval(250);
     connect(&m_meetSe2OrientationTimer, &QTimer::timeout, m_controller, &CameraController::pollMeetSe2Orientation);
 
     setupUI();
     setupTrayIcon();
+    connect(m_controller, &CameraController::meetSe2HdrChanged,
+            m_previewWidget, &CameraPreviewWidget::waitForMeetSe2HdrChange);
+
+    // Qt and desktop camera services can still be enumerating the new USB device.
+    m_resumePreviewTimer.setInterval(750);
+    connect(&m_resumePreviewTimer, &QTimer::timeout, this, [this] {
+        if (m_resumePreviewDeadline.hasExpired() || !m_controller->isConnected()) {
+            m_resumePreviewTimer.stop();
+            return;
+        }
+        if (!m_previewToggleButton->isChecked())
+            m_previewToggleButton->setChecked(true);
+    });
+    connect(m_previewToggleButton, &QPushButton::clicked, &m_resumePreviewTimer, &QTimer::stop);
 
     // Load configuration
     loadConfiguration();
@@ -947,20 +961,19 @@ void MainWindow::onPreviewStateChanged(bool enabled)
 
     const bool hasAutoFraming = m_controller->hasV4l2AutoFraming();
     const bool meetSe2 = m_controller->hasV4l2HDR() || hasAutoFraming;
-    const bool fastPreview = meetSe2 && m_previewWidget->is100FpsPreviewActive();
+    const bool fastPreview = meetSe2 && m_previewWidget->isHighFrameRatePreviewActive();
     if (fastPreview && hasAutoFraming)
         m_meetSe2FramingNeedsRestore = true;
-    if (!fastPreview && (m_meetSe2FastPreviewActive || (enabled && m_meetSe2PreviewSettleTimer.isActive()))) {
-        // The Meet SE 2 can disconnect if HDR is changed while it reopens at 60 fps.
+    if (meetSe2 && !fastPreview) {
+        // Give the firmware time to finish stopping or starting the standard stream.
         m_meetSe2PreviewSettleTimer.start();
     }
-    m_meetSe2FastPreviewActive = fastPreview;
     updateMeetSe2ControlAvailability();
 }
 
 void MainWindow::updateMeetSe2ControlAvailability()
 {
-    const bool fastPreview = m_previewWidget->is100FpsPreviewActive();
+    const bool fastPreview = m_previewWidget->isHighFrameRatePreviewActive();
     const bool settling = m_meetSe2PreviewSettleTimer.isActive();
     const bool hasHdr = m_controller->hasV4l2HDR();
     const bool hasAutoFraming = m_controller->hasV4l2AutoFraming();
@@ -974,7 +987,7 @@ void MainWindow::updateMeetSe2ControlAvailability()
 void MainWindow::finishMeetSe2PreviewSettling()
 {
     if (m_meetSe2FramingNeedsRestore && m_previewWidget->isPreviewEnabled() &&
-        !m_previewWidget->is100FpsPreviewActive()) {
+        !m_previewWidget->isHighFrameRatePreviewActive()) {
         // The camera may ignore a framing change after 100 fps until its current mode is sent again.
         m_meetSe2FramingNeedsRestore = false;
         m_controller->reapplyV4l2AutoFraming();
@@ -1030,13 +1043,6 @@ void MainWindow::onTogglePreview(bool enabled)
 
         m_previewWidget->setCameraDeviceId(devicePath);
         m_previewWidget->enablePreview(true);
-
-        if (m_controller->isV4l2Only()) {
-            QTimer::singleShot(1500, this, [this, devicePath]() {
-                if (m_previewWidget->isPreviewEnabled() && m_controller->getVideoDevicePath() == devicePath)
-                    m_controller->reapplyV4l2WhiteBalance();
-            });
-        }
 
         if (!m_previewDetached) {
             if (m_previewStack->indexOf(m_previewWidget) == -1) {
@@ -1150,6 +1156,7 @@ void MainWindow::onCameraConnected(const CameraController::CameraInfo &info)
 
 void MainWindow::onCameraDisconnected()
 {
+    m_resumePreviewTimer.stop();
     m_meetSe2FramingNeedsRestore = false;
     m_meetSe2OrientationTimer.stop();
     m_previewWidget->setRotationLockAvailable(false);
@@ -1195,9 +1202,8 @@ void MainWindow::onMeetSe2MicrophoneRestartFinished(const QString &error)
 
     if (m_controller->isConnected()) {
         if (m_restorePreviewAfterMicrophoneRestart) {
-            m_previewToggleButton->setChecked(true);
-            if (m_previewToggleButton->isChecked() && m_restoreDetachedPreviewAfterMicrophoneRestart)
-                m_detachPreviewButton->setChecked(true);
+            m_resumePreviewDeadline = QDeadlineTimer(8000);
+            m_resumePreviewTimer.start();
         }
     } else {
         m_deviceInfoLabel->setText(tr("❌ Camera Disconnected"));
@@ -1251,7 +1257,7 @@ void MainWindow::updateStatus()
     const bool aiEnabled = m_controller->hasV4l2AutoFraming() ? state.autoFramingEnabled : state.aiMode != 0;
     statusParts << QString("AI: %1").arg(aiEnabled ? "On" : "Off");
     statusParts << QString("Zoom: %1%").arg(state.zoomRatio);
-    const bool hdrLimited = m_controller->hasV4l2HDR() && m_previewWidget->is100FpsPreviewActive();
+    const bool hdrLimited = m_controller->hasV4l2HDR() && m_previewWidget->isHighFrameRatePreviewActive();
     statusParts << QString("HDR: %1").arg(state.hdrEnabled ? (hdrLimited ? "Paused" : "On") : "Off");
     statusParts << QString("Face AE: %1").arg(state.faceAEEnabled ? "On" : "Off");
     statusParts << QString("Focus: %1").arg(state.autoFocusEnabled ? "Auto" : "Manual");
@@ -1579,11 +1585,22 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 
 void MainWindow::onPreviewStarted()
 {
+    if (m_resumePreviewTimer.isActive()) {
+        m_resumePreviewTimer.stop();
+        if (m_restoreDetachedPreviewAfterMicrophoneRestart)
+            m_detachPreviewButton->setChecked(true);
+    }
     if (m_controller->hasV4l2AutoFraming())
         m_meetSe2OrientationTimer.start();
 
-    if (!m_previewWidget->is100FpsPreviewActive() &&
-        (m_meetSe2PreviewSettleTimer.isActive() || m_meetSe2FramingNeedsRestore))
+    if (m_controller->isV4l2Only()) {
+        const auto path = m_controller->getVideoDevicePath();
+        QTimer::singleShot(1500, this, [this, path] {
+            if (m_previewWidget->isPreviewEnabled() && m_controller->getVideoDevicePath() == path)
+                m_controller->reapplyV4l2WhiteBalance();
+        });
+    }
+    if (m_controller->hasV4l2HDR() && !m_previewWidget->isHighFrameRatePreviewActive())
         m_meetSe2PreviewSettleTimer.start();
 
     m_cameraWarningLabel->setVisible(false);

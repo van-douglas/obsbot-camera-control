@@ -45,7 +45,47 @@ The host uses the `GET_MIN` block for step 2 after checking its format, frame an
 
 Read bulk payloads from `0x82`. The first byte gives the UVC header length. The second byte uses bit 0 for frame ID, bit 1 for end of frame and bit 6 for payload error. Start a new JPEG on a frame-ID change, drop an erroneous or incomplete frame, and check the decoded resolution.
 
-The GUI claims only interface 1 via Linux usbfs after stopping the standard preview and checking for an active V4L2 stream. Release that interface when stopping. Sending a new probe while the bulk stream was active timed out in an early test. Linux then successfully resumed standard capture after interface release. A V4L2 brightness read also succeeded while the direct stream was active. The app can feed its existing preview effects and virtual camera pipeline, but 100 fps delivery through a virtual device or OBS has not been measured. The tested physical V4L2 device still exposes at most 60 fps at 1080p. [USB access and preview steps](../README.md#camera-preview)
+The GUI claims only interface 1 via Linux usbfs after stopping the standard preview and checking for an active V4L2 stream. Release that interface when stopping. Sending a new probe while the bulk stream was active timed out in an early test. Linux then successfully resumed standard capture after interface release. A V4L2 brightness read also succeeded while the direct stream was active. The app can feed its existing preview effects and virtual camera pipeline, and the optional native OBS source uses the same USB reader. The tested physical V4L2 device still exposes at most 60 fps at 1080p. [USB access and preview steps](../README.md#camera-preview)
+
+### Additional MJPEG frame intervals
+
+Start with the same 26-byte `GET_MIN` block and fixed-interval hint. Select MJPEG format 1 in byte 2, put the requested frame index in byte 3 and write the interval as LE32 at offset 4. Read back the probe and commit only a matching format, frame index and interval. The following results came from timing frame-end packets and checking the JPEG dimensions on the physical camera.
+
+| Requested mode | Frame index | Requested interval (100 ns) | Negotiated interval | Measured result |
+|---|---|---|---|---|
+| 1280 × 720 at 120 fps | 2 | 83333 | 83333 | 419 frames at 121.07 fps over 3.45 s |
+| 1280 × 720 at 150 fps | 2 | 66667 | 66666 | 893 frames at 149.79 fps over 5.96 s |
+| 2560 × 1440 at 60 fps | 3 | 166667 | 333333 | Camera selected 30 fps |
+| 1920 × 1080 at 100 fps | 1 | 100000 | 100000 | 458 frames at 99.98 fps over 4.57 s |
+
+The USB capture reported zero payload errors in the three measured streams. Standard V4L2 capture resumed at 1080p60. The GUI requests the exact returned interval (66666 for 150 fps). Each fast mode delivered a decoded preview and a snapshot, switched back to the standard preview and reopened from its saved format ID.
+
+To repeat the decoded-frame check, close any preview using the camera and substitute its Linux video node below. The check measures five seconds per mode after a one-second warmup and discards the images.
+
+```bash
+cmake --build build --target meet-se2-capture-check
+./bin/meet-se2-capture-check /dev/video0
+```
+
+| Mode | Decoded frames | Average fps | Arrival gaps above 1.5 frame periods |
+|---|---:|---:|---:|
+| 1080p100 | 502 | 99.95 | 0 |
+| 720p120 | 601 | 119.98 | 29 |
+| 720p150 | 752 | 150.00 | 45 |
+
+These gaps include host decoding and scheduling time. They measure uneven delivery and do not identify lost camera frames. After releasing USB, a separate 90-frame V4L2 check delivered 1080p60 and reported one dropped buffer. The camera was returned to 1080p30.
+
+### Linux OBS receiver measurements
+
+The optional native OBS source uses the same direct USB reader. An isolated libobs session counted incoming decoded frames with an OBS video filter. The project frame rate matched the selected camera mode. Every counted frame had the expected dimensions and an increasing timestamp.
+
+| Camera mode | Frames received | FPS by source timestamp | FPS by arrival time |
+|---|---:|---:|---:|
+| 1080p100 | 1119 | 99.60 | 99.55 |
+| 720p120 | 1348 | 119.46 | 119.29 |
+| 720p150 | 1819 | 146.93 | 146.77 |
+
+Releasing each source restored standard 1080p60 V4L2 capture. With the OBS project set to 100 fps, its filter received about 100 fps even with a 720p120 or 720p150 camera source. These figures measure the source in OBS. The generic virtual-camera output uses a different path. A simulated output device verified YUYV byte order, odd-width padding, negotiated format checks, rate changes and bounded queuing. The running kernel lacked the v4l2loopback module for a live loopback test.
 
 ## Vendor Extension Unit
 
@@ -54,7 +94,7 @@ The VideoControl interface exposes Extension Unit 2 with GUID `9a1e7291-6843-468
 | Selector | Observed traffic or queries | Status |
 |---|---|---|
 | `0x02` | Framed 60-byte writes, plus reads | Header layout and CRC verified against 100 outbound captures. Command meanings still require action-specific captures. |
-| `0x06` | 60-byte status reads and unframed 60-byte writes | HDR and AI auto-framing writes and readback were verified on Linux. An earlier Windows write starting `12 01 01` remains unattributed. |
+| `0x06` | 60-byte status reads and unframed 60-byte writes | HDR and AI auto-framing writes and readback were verified on Linux. Across 16 saved control traces, `12 01 01` occurred 14 times in seven recordings for different tasks. Its function remains unknown. |
 | `0x01`, `0x03`–`0x05`, `0x07` | Linux length and capability queries | No Meet SE 2 feature mapping verified. |
 
 All 100 framed writes on selector `0x02` in this capture had the following header. This is a specification for the observed header-only form.
@@ -77,7 +117,9 @@ For Extension Unit `0x02`, selector `0x06`, send `SET_CUR` with a 60-byte payloa
 
 Read the same selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The verified status block starts with `0x27`. Byte offset `0x06` is `0x00` for Off or `0x01` for On. On the Meet SE 2, readback followed Off → On → Off during live 1080p/60 capture. The setting also remained On in the status block during a separate 100 fps stream test. This confirms the stored setting, and OBSBOT specifies HDR output only at 60 fps or below. The GUI preserves the setting and disables its HDR toggle during 100 fps preview. [Related-model command reference](https://github.com/Domatix/obsbot-control/blob/main/docs/PROTOCOL.md) · [OBSBOT HDR and frame-rate note](https://www.obsbot.com/news/meet-se-2-launch)
 
-Switching straight from 100 fps to 60 fps and toggling HDR during stream startup produced a USB protocol error and a device disconnect on the test unit. Waiting for the 60 fps stream to settle allowed the toggle to succeed. The GUI holds the HDR switch for two seconds after releasing 100 fps or starting the returning standard preview.
+Switching straight from 100 fps to 60 fps and toggling HDR during stream startup produced a USB protocol error and a device disconnect on the test unit. Waiting for the 60 fps stream to settle allowed the toggle to succeed. A subsequent standard-stream test also triggered a USB disconnect when enabling HDR between closing and immediately reopening 1080p60. Linux reported a failed UVC commit and the webcam returned on the same port with a new address. With three seconds between the write and stream changes, the camera completed an Off → On → Off sequence. The GUI allows the standard stream to settle before changing HDR and defers a requested preview start for three seconds after a change.
+
+In a fixed room scene, the fifth and 95th luminance percentiles measured 19/71 → 17/55 → 21/76 for HDR Off → On → Off. Each pair averages 120 decoded frames after startup, in 8-bit units. This detects an image response to the control. A calibrated high-contrast target would be needed to measure dynamic range.
 
 ### Verified AI auto-framing control
 
@@ -160,6 +202,8 @@ For exposure and anti-flicker, the app enumerates the actual V4L2 menu entries w
 
 A GUI test restored saved exposure settings at startup, switched Auto → Manual while retaining the manual shutter value, and changed shutter from 7.5 to 6.0 ms and anti-flicker from 50 to 60 Hz during direct 1080p100 preview. The camera reported both values after returning to 1080p60, and the test profile saved and reloaded them.
 
+A Linux control sweep verified brightness, contrast, saturation, hue, shutter, gain, sharpness, backlight compensation, anti-flicker, Kelvin and red/blue balance readback, manual focus and digital pan/tilt/zoom. In the current room, average row-banding residuals during Disabled → 50 Hz → 60 Hz → Disabled measured 0.11 → 0.07 → 0.11 → 0.11 on an 8-bit scale. This scene showed little banding to begin with. A controlled flickering light source is needed to compare suppression reliably.
+
 ### Gain and sharpness
 
 On USB revision `0x0510` at 1080p60 with HDR enabled, Linux accepted and read back gain in Auto, Aperture Priority and Manual Exposure. The driver reported gain as writable in all three modes. In Manual at a fixed 2.5 ms shutter, gain 1 → 16 → 1 changed the median frame luminance from 12.8 → 46.4 → 12.3 on an 8-bit scale. The image changed by less than one luminance level when comparing gains 1 and 128 in Auto or gains 1 and 16 in Aperture Priority after settling.
@@ -212,6 +256,8 @@ The Linux host enumerates the Meet SE 2 as a USB Audio Class 1.0 capture device.
 
 The ALSA mixer for the microphone exposed the capture channel map, `Capture Volume Capture Switch` and `Capture Volume Capture Volume` (0–100 on the tested unit). Noise reduction and automatic gain are separate from these mixer controls. OBSBOT lists both features for the microphone. [OBSBOT Meet SE 2 specifications](https://www.obsbot.com/obsbot-meet-se-full-hd-webcam/specs)
 
+The ALSA mixer read back a disabled capture switch and a volume of 50 in separate tests. With the switch disabled, the raw PCM stream still contained a low-level signal (RMS 0.98 in signed 16-bit units). Muting the PipeWire source produced all-zero samples. Both mixer controls were restored after the test.
+
 ### Microphone noise reduction
 
 OBSBOT Center writes to Extension Unit 2, selector 6. The 60-byte `SET_CUR` setup bytes are `21 01 00 06 00 02 3c 00`. The payload starts with opcode `0x0a`, argument length `0x01`, and the selected level. The remaining 57 bytes are zero. Status byte `0x08` in the same selector's `GET_CUR` response reports the level.
@@ -227,7 +273,7 @@ OBSBOT Center writes to Extension Unit 2, selector 6. The 60-byte `SET_CUR` setu
 
 OBSBOT Center uses the same Extension Unit 2 selector and setup packet. Auto Gain Off starts with `17 01 00`, and On starts with `17 01 01`. The remaining 57 bytes are zero. Status byte `0x19` reports `00` or `01`. The Windows trace confirmed the settings through the vendor selector and provided no AudioControl writes for these changes.
 
-Linux replay confirmed all four noise reduction levels and both Auto Gain values through status readback during 1080p60 preview. A direct ALSA capture received stereo PCM at 32,000 Hz from the built-in microphone. This establishes control readback and audio delivery. Acoustic tests of the noise reduction and gain response remain open.
+Linux replay confirmed all four noise reduction levels and both Auto Gain values through status readback during 1080p60 preview. A direct ALSA capture received stereo PCM at 32,000 Hz from the built-in microphone. This establishes control readback and audio delivery. The fixed-speaker test below measures the response to one test signal.
 
 The GUI exposes **Noise reduction** and **Auto Gain** under **Camera Image → Microphone**. A live GUI test set all four levels, switched Auto Gain off and on, and verified that restarting the app read the device's retained values. PCM capture succeeded at both settings tested during the GUI sessions. The test restored Weak and Auto Gain on.
 
@@ -260,7 +306,11 @@ Both writes triggered a USB disconnect, followed about 15–16 seconds later by 
 
 The GUI asks for confirmation before either change under **Camera Image → Microphone → Disable Microphone**, reconnects to the Meet SE 2 on the same USB port, and reads back the microphone state after it returns.
 
-A Linux GUI test canceled each change and confirmed the existing USB connection stayed active. After confirming each change, the 1080p60 preview resumed in about 18 seconds. ALSA stereo PCM capture worked before disabling and after re-enabling. Radio Distance, Noise Reduction and Auto Gain retained their values.
+A Linux GUI test canceled each change and confirmed the existing USB connection stayed active. After confirming each change, the 1080p60 preview resumed in about 18 seconds. ALSA stereo PCM capture worked before disabling and after re-enabling. Radio Distance, Noise Reduction and Auto Gain retained their values. A further test held the returning video node open for 2.4 seconds to simulate desktop enumeration. The application retried preview startup and recovered both times in about 19–20 seconds.
+
+### Fixed-speaker test on Linux
+
+During live preview, a 1379 Hz tone played at fixed output gain. A one-second stereo capture from the webcam through PipeWire supplied the samples for each measurement. The median tone amplitude in 50 ms windows, in signed 16-bit sample units, was 75.73 → 2.67 → 0.46 → 0.51 → 40.02 for noise reduction Off → Weak → Medium → Strong → Off. With the speaker in one position, Close → Standard → Far → Close measured 0.01 → 3.87 → 135.44 → 0.01. These figures describe the response in this room. Physical pickup distances still need a calibrated source at known positions. With noise reduction Off and Radio Distance at Far, switching Auto Gain Off → On → Off → On changed the measured tone amplitude from 90–102 to 448–449, back to 98–99, and then to 448–492. Muting the capture source produced digital silence.
 
 ## Linux porting candidates
 
@@ -270,10 +320,13 @@ These are gaps in this app's Meet SE 2 support. Some have standard Linux control
 |---|---|---|
 | Sleep and wake, auto-sleep timer | OBSBOT Center offers sleep and timeout settings. The Linux app has no Meet SE 2 equivalent. | Capture manual sleep/wake and one timer change. Confirm that the device remains reachable for wake and whether the timer survives reconnect. Test sleep background uploads separately if needed. |
 | Camera-native orientation and mirroring | The app rotates portrait frames and can mirror the processed image. | Capture any explicit camera-side orientation or mirror setting offered in Center. Verify the camera-side change in a second capture app. |
-| Built-in microphone configuration | The Linux app exposes Noise Reduction, Auto Gain, Radio Distance and Disable Microphone. ALSA exposes master capture mute and volume while the microphone is enabled. | Measure how Radio Distance affects pickup under controlled audio conditions. |
+| Built-in microphone configuration | The Linux app exposes Noise Reduction, Auto Gain, Radio Distance and Disable Microphone. The fixed-speaker test confirmed a level change for each distance setting. | Measure pickup at known physical distances with a calibrated source. |
 | High-Resolution Mode | OBSBOT describes this separate mode as favoring higher resolutions at up to 60 fps in third-party apps. It was greyed out during the Windows test, so there is no attributed toggle trace. | Capture both positions when Center allows a toggle. Compare the USB descriptors and frame negotiation after reconnect. This toggle was unnecessary for the verified direct 1080p/100 negotiation. |
-| 720p at 120 or 150 fps | OBSBOT lists both rates. The tested USB descriptor exposes at most 60 fps at 720p. | Probe MJPEG format 1, frame 2 with the candidate intervals, read back the result and measure complete 1280 × 720 JPEG frames. |
-| 1080p/100 in OBS and other webcam clients | The GUI captures the rate directly. Standard V4L2 enumeration still lists 60 fps for the physical node. | Test a V4L2 mode quirk or a virtual output that preserves 100 real frames per second. Measure frames at the receiving application. |
+| 1080p/100 in OBS and other webcam clients | The GUI captures the rate directly. The optional native OBS source also receives decoded frames through the shared direct USB capture path. Standard V4L2 enumeration still lists 60 fps for the physical node. | Measure the generic virtual output with a real v4l2loopback device, including receiver frame timestamps and duplicates. |
+
+Reviewing the saved captures and SDK headers found names for sleep, suspend timing and mirroring, but no write attributable to a deliberate change of these settings on this model. Native mirroring and the separate High-Resolution Mode still need an attributed command. The GUI rotation, rotation lock and horizontal mirror were checked against a synthetic four-color image.
+
+A separate OpenGL check rendered a 96 × 72 color pattern through each of the 16 Creative FX adjustments independently. Every adjustment changed the processed output, minimum saturation made all 6,912 pixels gray, and resetting the effects restored the baseline pixel for pixel. These adjustments operate on the host.
 
 The vendor's beauty filters, background replacement, eye-contact effects, teleprompter and notes are OBSBOT Center features. Investigate those through the host video or application pipeline. [Meet SE 2 launch and feature descriptions](https://www.obsbot.com/news/meet-se-2-launch) · [Vendor resolution and frame-rate table](https://www.obsbot.com/obsbot-meet-se-full-hd-webcam/specs) · [Meet SE 2 sleep and gesture features](https://www.obsbot.com/store/products/meet-se?product_id=6f0ff17008a94)
 

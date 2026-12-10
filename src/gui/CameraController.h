@@ -109,6 +109,7 @@ public:
     void reapplyV4l2AutoFraming();
     CameraInfo getCameraInfo() const { return m_cameraInfo; }
     void connectToCamera();
+    void connectV4l2(const std::string &devicePath, bool initializeWhiteBalance = true);
     void connectToCamera(const QString &devicePath);
     void disconnectFromCamera();
     QString getVideoDevicePath() const;
@@ -204,6 +205,7 @@ public:
 signals:
     void cameraConnected(const CameraInfo &info);
     void cameraDisconnected();
+    void meetSe2HdrChanged();
     void meetSe2MicrophoneRestartStarted();
     void meetSe2MicrophoneRestartFinished(const QString &error);
     void stateChanged(const CameraState &state);
@@ -268,7 +270,6 @@ private:
     void startSdkGraceThenFallback();
     void closeSdk();
     void tryV4l2Fallback();
-    void connectV4l2(const std::string &devicePath);
     void pollMeetSe2MicrophoneRestart();
     void finishMeetSe2MicrophoneRestart(const QString &error);
     void refreshV4l2ControlRanges();

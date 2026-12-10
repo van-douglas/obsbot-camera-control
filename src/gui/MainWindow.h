@@ -2,6 +2,7 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include <QDeadlineTimer>
 #include <QPushButton>
 #include <QLabel>
 #include <QCheckBox>
@@ -140,10 +141,11 @@ private:
     QTimer *m_statusTimer;
     QTimer m_meetSe2OrientationTimer;
     QTimer m_meetSe2PreviewSettleTimer;
-    bool m_meetSe2FastPreviewActive = false;
     bool m_meetSe2FramingNeedsRestore = false;
     bool m_meetSe2MicrophoneRestarting = false;
     bool m_restorePreviewAfterMicrophoneRestart = false;
+    QTimer m_resumePreviewTimer;
+    QDeadlineTimer m_resumePreviewDeadline;
     bool m_restoreDetachedPreviewAfterMicrophoneRestart = false;
 
     // Track preview state before minimize

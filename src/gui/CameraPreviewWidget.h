@@ -2,6 +2,8 @@
 #define CAMERAPREVIEWWIDGET_H
 
 #include <QWidget>
+#include <QDeadlineTimer>
+#include <QTimer>
 #include <QCamera>
 #include <QCameraFormat>
 #include <memory>
@@ -36,8 +38,9 @@ public:
     ~CameraPreviewWidget();
 
     bool isPreviewEnabled() const;
-    bool is100FpsPreviewActive() const;
+    bool isHighFrameRatePreviewActive() const;
     void enablePreview(bool enabled);
+    void waitForMeetSe2HdrChange();
     void setCameraDeviceId(const QString &deviceId);
     QString cameraDeviceId() const { return m_requestedDeviceId; }
     QString preferredFormatId() const { return m_selectedFormatId; }
@@ -97,6 +100,8 @@ private:
     QList<QCameraFormat> m_availableFormats;
     std::unique_ptr<MeetSe2Preview> m_directPreview;
     QTimer *m_directPreviewTimer;
+    QDeadlineTimer m_hdrSettleDeadline;
+    QTimer m_deferredPreviewStart;
 
     bool m_previewEnabled;
     bool m_isApplyingFormat;

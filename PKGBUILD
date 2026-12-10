@@ -15,6 +15,7 @@ _keywords=('obsbot' 'camera' 'webcam' 'ptz' 'streaming' 'conference' 'video' 'uv
 depends=(
     'qt6-base'
     'qt6-multimedia'
+    'libyuv'
     'glibc'
     'gcc-libs'
     # package() installs camera.svg into

@@ -89,9 +89,32 @@ private:
 
 } // namespace
 
-MeetSe2Preview::MeetSe2Preview(QString videoDevicePath, QString usbAddress)
+const std::array<MeetSe2Preview::Mode, 3> MeetSe2Preview::modes{{
+    {{1920, 1080}, 100, 1},
+    {{1280, 720}, 120, 2},
+    {{1280, 720}, 150, 2}
+}};
+
+QString MeetSe2Preview::Mode::id() const
+{
+    return QStringLiteral("%1x%2@%3").arg(size.width()).arg(size.height()).arg(fps);
+}
+
+const MeetSe2Preview::Mode *MeetSe2Preview::findMode(const QString &id)
+{
+    for (const auto &mode : modes) {
+        if (mode.id() == id)
+            return &mode;
+    }
+    return nullptr;
+}
+
+MeetSe2Preview::MeetSe2Preview(QString videoDevicePath, QString usbAddress, Mode mode,
+                               std::function<void(const QImage &)> frameHandler)
     : m_videoDevicePath(std::move(videoDevicePath))
     , m_usbAddress(std::move(usbAddress))
+    , m_mode(mode)
+    , m_frameHandler(std::move(frameHandler))
 {
 }
 
@@ -116,7 +139,7 @@ QString MeetSe2Preview::capture()
     buffers.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     buffers.memory = V4L2_MEMORY_MMAP;
     if (ioctl(video.handle(), VIDIOC_REQBUFS, &buffers) < 0)
-        return tr("Could not reserve the Meet SE 2 for 100 fps: %1").arg(usbError());
+        return tr("Could not reserve the Meet SE 2 for high-speed capture: %1").arg(usbError());
     video.close();
 
     if (V4l2Backend::meetSe2UsbAddress(m_videoDevicePath.toStdString()) != m_usbAddress.toStdString())
@@ -128,7 +151,7 @@ QString MeetSe2Preview::capture()
         // VirtualBox can expose the same usbfs node to a user with USB access.
         usb.setFileName(QStringLiteral("/dev/vboxusb/") + m_usbAddress);
         if (!usb.open(openFlags))
-            return tr("100 fps needs USB write access to the Meet SE 2. Install the camera’s udev rule.");
+            return tr("High-speed capture needs USB write access to the Meet SE 2. Install the camera’s udev rule.");
     }
 
     // usbfs exposes the cached device descriptor at offset zero.
@@ -159,16 +182,20 @@ QString MeetSe2Preview::capture()
         msleep(100);
     }
     candidate[0] |= 1; // Host is requesting a fixed frame interval.
+    candidate[3] = m_mode.frameIndex;
+    const quint32 interval = 10000000u / m_mode.fps;
+    qToLittleEndian(interval, candidate.data() + 4);
     StreamControl negotiated{};
     if (!streamControl(fd, kSetCur, kProbe, candidate) ||
-        !streamControl(fd, kGetCur, kProbe, negotiated) || !is100Fps(negotiated))
-        return tr("The Meet SE 2 could not negotiate 1080p at 100 fps.");
+        !streamControl(fd, kGetCur, kProbe, negotiated) || negotiated[2] != 1 ||
+        negotiated[3] != m_mode.frameIndex || qFromLittleEndian<quint32>(negotiated.data() + 4) != interval)
+        return tr("The Meet SE 2 could not negotiate %1.").arg(m_mode.id());
     if (isInterruptionRequested())
         return {};
     const auto payloadSize = qFromLittleEndian<quint32>(negotiated.data() + 22);
     if (payloadSize < 2 || payloadSize > 1024 * 1024 ||
         !streamControl(fd, kSetCur, kCommit, negotiated))
-        return tr("The Meet SE 2 could not start the 100 fps USB stream.");
+        return tr("The Meet SE 2 could not start the high-speed USB stream.");
 
     QByteArray payload(payloadSize, Qt::Uninitialized);
     QByteArray frame;
@@ -181,7 +208,7 @@ QString MeetSe2Preview::capture()
 
     while (!isInterruptionRequested()) {
         if (frameTimer.hasExpired(kFrameTimeoutMs))
-            return tr("The Meet SE 2 stopped delivering 100 fps video.");
+            return tr("The Meet SE 2 stopped delivering high-speed video.");
         const int size = ioctl(fd, USBDEVFS_BULK, &transfer);
         if (size < 0) {
             if (errno == ETIMEDOUT || errno == EINTR) {
@@ -210,10 +237,14 @@ QString MeetSe2Preview::capture()
 
         if (!discardFrame && !frame.isEmpty()) {
             QImage image = QImage::fromData(frame, "JPEG");
-            if (image.size() == QSize(1920, 1080)) {
+            if (image.size() == m_mode.size) {
                 frameTimer.restart();
-                const QMutexLocker lock(&m_frameMutex);
-                m_latestFrame = std::move(image);
+                if (m_frameHandler) {
+                    m_frameHandler(image);
+                } else {
+                    const QMutexLocker lock(&m_frameMutex);
+                    m_latestFrame = std::move(image);
+                }
             }
         }
         discardFrame = true;

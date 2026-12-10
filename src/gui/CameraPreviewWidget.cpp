@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QMediaCaptureSession>
 #include <QMediaDevices>
+#include <QFileInfo>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStringList>
@@ -29,8 +30,6 @@
 #include <utility>
 
 namespace {
-
-const QString k100FpsFormatId = QStringLiteral("1920x1080@100");
 
 QString formatIdFor(const QCameraFormat &format)
 {
@@ -83,8 +82,9 @@ CameraPreviewWidget::CameraPreviewWidget(QWidget *parent)
     , m_isApplyingFormat(false)
 {
     setupUI();
+    m_deferredPreviewStart.setSingleShot(true);
+    connect(&m_deferredPreviewStart, &QTimer::timeout, this, &CameraPreviewWidget::startPreview);
     m_directPreviewTimer->setTimerType(Qt::PreciseTimer);
-    m_directPreviewTimer->setInterval(10);
     connect(m_directPreviewTimer, &QTimer::timeout, this, &CameraPreviewWidget::pollDirectPreview);
 }
 
@@ -156,9 +156,9 @@ bool CameraPreviewWidget::isPreviewEnabled() const
     return m_previewEnabled;
 }
 
-bool CameraPreviewWidget::is100FpsPreviewActive() const
+bool CameraPreviewWidget::isHighFrameRatePreviewActive() const
 {
-    return m_previewEnabled && m_selectedFormatId == k100FpsFormatId;
+    return m_previewEnabled && MeetSe2Preview::findMode(m_selectedFormatId);
 }
 
 void CameraPreviewWidget::setCameraDeviceId(const QString &deviceId)
@@ -175,8 +175,15 @@ void CameraPreviewWidget::setCameraDeviceId(const QString &deviceId)
     }
 }
 
+void CameraPreviewWidget::waitForMeetSe2HdrChange()
+{
+    m_hdrSettleDeadline = QDeadlineTimer(3000);
+}
+
 void CameraPreviewWidget::enablePreview(bool enabled)
 {
+    if (!enabled)
+        m_deferredPreviewStart.stop();
     if (enabled == m_previewEnabled) {
         return;
     }
@@ -275,6 +282,11 @@ void CameraPreviewWidget::startPreview()
         return;
     }
 
+    if (!m_hdrSettleDeadline.hasExpired()) {
+        updateStatus(tr("Waiting for the HDR change to finish…"));
+        m_deferredPreviewStart.start(static_cast<int>(m_hdrSettleDeadline.remainingTime()) + 1);
+        return;
+    }
     stopPreview();
 
     const QCameraDevice device = resolveCameraDevice();
@@ -285,10 +297,13 @@ void CameraPreviewWidget::startPreview()
         return;
     }
     refreshFormatOptions(device);
-    if (m_selectedFormatId == k100FpsFormatId && !m_directUsbAddress.isEmpty() &&
-        findFormatById(k100FpsFormatId).isNull()) {
-        m_directPreview = std::make_unique<MeetSe2Preview>(QString::fromUtf8(device.id()), m_directUsbAddress);
-        updateStatus(tr("Opening 100 fps USB preview..."));
+    const auto *mode = MeetSe2Preview::findMode(m_selectedFormatId);
+    if (mode && !m_directUsbAddress.isEmpty() && findFormatById(m_selectedFormatId).isNull()) {
+        m_directPreview = std::make_unique<MeetSe2Preview>(QString::fromUtf8(device.id()), m_directUsbAddress, *mode);
+        if (m_virtualCameraStreamer)
+            m_virtualCameraStreamer->setFrameRate(mode->fps);
+        m_directPreviewTimer->setInterval(1000 / mode->fps);
+        updateStatus(tr("Opening USB preview..."));
         m_previewEnabled = true;
         m_directPreview->start();
         m_directPreviewTimer->start();
@@ -315,6 +330,7 @@ void CameraPreviewWidget::startPreview()
 
 void CameraPreviewWidget::stopPreview()
 {
+    m_deferredPreviewStart.stop();
     disconnect(m_snapshotConnection);
 
     m_directPreviewTimer->stop();
@@ -396,7 +412,7 @@ void CameraPreviewWidget::pollDirectPreview()
     m_filterPreviewWidget->updateImage(std::move(image));
     if (!m_directPreviewStarted) {
         m_directPreviewStarted = true;
-        updateStatus(tr("Preview running (1920 × 1080 @ 100 fps, USB)"));
+        updateStatus(tr("Preview running (%1, USB)").arg(m_selectedFormatId));
         emit previewStarted();
     }
 }
@@ -433,6 +449,8 @@ void CameraPreviewWidget::applySelectedFormat()
         }
     }
 
+    if (m_virtualCameraStreamer)
+        m_virtualCameraStreamer->setFrameRate(format.isNull() ? m_camera->cameraFormat().maxFrameRate() : format.maxFrameRate());
     if (!format.isNull()) {
         m_isApplyingFormat = true;
         m_camera->setCameraFormat(format);
@@ -518,32 +536,15 @@ QCameraDevice CameraPreviewWidget::resolveCameraDevice() const
         return QCameraDevice();
     }
 
-    auto matchesDeviceId = [this](const QCameraDevice &device) -> bool {
-        if (m_requestedDeviceId.isEmpty()) {
-            return false;
+    if (!m_requestedDeviceId.isEmpty()) {
+        const QString path = QFileInfo(m_requestedDeviceId).canonicalFilePath();
+        for (const QCameraDevice &device : cameras) {
+            const QString id = QString::fromUtf8(device.id());
+            if (id == m_requestedDeviceId || (!path.isEmpty() && QFileInfo(id).canonicalFilePath() == path) ||
+                (!m_requestedDeviceId.startsWith('/') && device.description().contains(m_requestedDeviceId, Qt::CaseInsensitive)))
+                return device;
         }
-
-        const QString idString = QString::fromUtf8(device.id());
-        if (idString == m_requestedDeviceId) {
-            return true;
-        }
-
-        if (idString.contains(m_requestedDeviceId, Qt::CaseInsensitive)) {
-            return true;
-        }
-
-        const QString description = device.description();
-        if (description.contains(m_requestedDeviceId, Qt::CaseInsensitive)) {
-            return true;
-        }
-
-        return false;
-    };
-
-    for (const QCameraDevice &device : cameras) {
-        if (matchesDeviceId(device)) {
-            return device;
-        }
+        return {};
     }
 
     for (const QCameraDevice &device : cameras) {
@@ -609,8 +610,13 @@ void CameraPreviewWidget::refreshFormatOptions(const QCameraDevice &device)
         }
         m_formatCombo->addItem(label, id);
     }
-    if (!m_directUsbAddress.isEmpty() && !seen.contains(k100FpsFormatId))
-        m_formatCombo->addItem(tr("1920 × 1080 @ 100 fps (USB)"), k100FpsFormatId);
+    if (!m_directUsbAddress.isEmpty()) {
+        for (const auto &mode : MeetSe2Preview::modes) {
+            if (!seen.contains(mode.id()))
+                m_formatCombo->addItem(tr("%1 × %2 @ %3 fps (USB)").arg(mode.size.width())
+                                       .arg(mode.size.height()).arg(mode.fps), mode.id());
+        }
+    }
 
     int index = -1;
     if (!m_selectedFormatId.isEmpty()) {

@@ -3,10 +3,21 @@
 #include <sstream>
 #include <iostream>
 #include <cstdlib>
+#include <cmath>
+#include <stdexcept>
 #include <unordered_set>
 #include <algorithm>
 #include <sys/stat.h>
 #include <sys/types.h>
+
+static double parsePosition(const std::string &value)
+{
+    size_t consumed = 0;
+    const double position = std::stod(value, &consumed);
+    if (consumed != value.size() || !std::isfinite(position))
+        throw std::invalid_argument("Invalid camera position");
+    return position;
+}
 
 Config::Config()
     : m_savingEnabled(true)
@@ -298,7 +309,7 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
                 return true;
             } else if (suffix == "pan") {
                 try {
-                    double pan = std::stod(value);
+                    double pan = parsePosition(value);
                     if (pan < -1.0 || pan > 1.0) {
                         addError(InvalidValue, base + "pan must be between -1.0 and 1.0");
                         return false;
@@ -311,7 +322,7 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
                 return true;
             } else if (suffix == "tilt") {
                 try {
-                    double tilt = std::stod(value);
+                    double tilt = parsePosition(value);
                     if (tilt < -1.0 || tilt > 1.0) {
                         addError(InvalidValue, base + "tilt must be between -1.0 and 1.0");
                         return false;
@@ -324,7 +335,7 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
                 return true;
             } else if (suffix == "zoom") {
                 try {
-                    double zoom = std::stod(value);
+                    double zoom = parsePosition(value);
                     if (zoom < 1.0 || zoom > 2.0) {
                         addError(InvalidValue, base + "zoom must be between 1.0 and 2.0");
                         return false;
@@ -383,7 +394,7 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
         }
     } else if (key == "zoom") {
         try {
-            double zoom = std::stod(value);
+            double zoom = parsePosition(value);
             if (zoom == 0.0) {
                 m_settings.zoom = 0.0;
             } else if (zoom < 1.0 || zoom > 2.0) {
@@ -398,7 +409,7 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
         }
     } else if (key == "pan") {
         try {
-            double pan = std::stod(value);
+            double pan = parsePosition(value);
             if (pan < -1.0 || pan > 1.0) {
                 addError(InvalidValue, "pan must be between -1.0 and 1.0");
                 return false;
@@ -410,7 +421,7 @@ bool Config::parseLine(const std::string &line, int lineNumber, std::vector<Vali
         }
     } else if (key == "tilt") {
         try {
-            double tilt = std::stod(value);
+            double tilt = parsePosition(value);
             if (tilt < -1.0 || tilt > 1.0) {
                 addError(InvalidValue, "tilt must be between -1.0 and 1.0");
                 return false;
