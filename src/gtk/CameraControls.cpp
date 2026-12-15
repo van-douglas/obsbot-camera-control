@@ -41,6 +41,9 @@ const char *pageIcon(const std::string &name)
 CameraControls::CameraControls(Settings &settings)
     : m_settings(settings), m_pages(ADW_VIEW_STACK(adw_view_stack_new()))
 {
+    const auto &app = m_settings.get("application");
+    if (auto it = app.find("release_on_focus_loss"); it != app.end())
+        m_releaseOnFocusLoss = it->second != 0;
 }
 
 void CameraControls::add(GtkWidget *row, const char *title)
@@ -231,6 +234,22 @@ void CameraControls::build()
         }
         m_group = group;
         render(feature);
+    }
+    if (auto it = pages.find("Device"); it != pages.end()) {
+        auto *group = ADW_PREFERENCES_GROUP(adw_preferences_group_new());
+        adw_preferences_group_set_title(group, "Application");
+        auto *release = adw_switch_row_new();
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(release), "Release on Focus Loss");
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(release),
+            "Stop preview when you switch windows. Restart it manually. Virtual webcam output stays on.");
+        adw_switch_row_set_active(ADW_SWITCH_ROW(release), m_releaseOnFocusLoss);
+        onChange(release, "notify::active", [this, release] {
+            m_releaseOnFocusLoss = adw_switch_row_get_active(ADW_SWITCH_ROW(release));
+            if (!m_settings.update("application", {{"release_on_focus_loss", m_releaseOnFocusLoss}}))
+                notify("Could not save settings.yaml");
+        });
+        adw_preferences_group_add(group, release);
+        adw_preferences_page_add(it->second, group);
     }
     if (pages.count(m_selectedPage))
         adw_view_stack_set_visible_child_name(m_pages, m_selectedPage.c_str());

@@ -32,6 +32,8 @@ Register mode selectors before dependent manual controls. Choice values use devi
 
 ## Persistence
 
+The `application` section in `settings.yaml` holds window preferences shared by all cameras. `release_on_focus_loss` defaults to 1. Set it to 0 to keep a direct preview running in the background. Focus loss pauses the current session without changing the model’s `preview` setting. Selecting **Stop Preview** saves `preview: 0` for controls-only startup. Virtual webcam output stays active across focus changes.
+
 The GTK app keeps two files in `~/.config/OBSBot-Control/`. A settings section uses the camera model ID. Preset sections append the slot number, for example `meet_se_2_1`. Identical camera models share settings. Camera values are decimal integers. A preset section may also have a single-line string under `name`. Labels stay separate from camera controls. Saving new values preserves the name, and naming an empty slot leaves recall disabled until you save values. Switches use 0 and 1. The timer uses negative seconds when disabled. Generic USB model IDs use `v4l2_<vendor>_<product>`. Other cameras use a hash of the driver and card name. Preview format uses width, height, raw (0 for MJPEG or 1 for YUYV), and the exact frame rate as fps divided by fps_denominator. Older entries with only height and fps default to MJPEG and denominator 1.
 
 ```yaml

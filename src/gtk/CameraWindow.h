@@ -16,6 +16,7 @@ private:
     void disconnectCamera();
     void updateFormats();
     void updatePreview();
+    void focusChanged();
     void setPreviewHidden(bool hidden);
     void showStatus(const char *title, const char *description);
     void showToast(const char *message);
@@ -48,6 +49,8 @@ private:
     gint64 m_restartDeadline = 0;
     gint64 m_retryUntil = 0;
     bool m_previewWanted = true;
+    bool m_previewReleased = false;
+    bool m_waitingForFocus = true;
     bool m_updating = false;
     int m_rotation = 0;
     int m_appliedRotation = 0;

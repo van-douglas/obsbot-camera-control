@@ -151,6 +151,8 @@ Use the sidebar button in the header to show or hide the controls.
 
 The preview menu lists discrete MJPEG and YUYV modes, including fractional frame rates. On the Meet SE 2, use the rotation lock to hold the current preview orientation. The snapshot button saves a PNG in the OBSBOT folder under Pictures. Use the eye button in the header to hide the preview and keep the controls in a compact window. Click it again to restore the preview. The app remembers this layout. Hiding the preview releases the stream unless virtual webcam output is active. **Stop Preview** stops both.
 
+**Device → Application → Release on Focus Loss** is on by default for all cameras. Switch away from the GTK window to release the physical video stream for Zoom or another app. Returning leaves the preview paused until you click **Start Preview**. You can still change camera settings during a call. Active virtual webcam output keeps running when the window loses focus. To use the physical camera directly in another app, stop virtual output first.
+
 ### Settings and presets
 
 The GTK app saves changes in `~/.config/OBSBot-Control/settings.yaml`. Open **Presets** and use the save icon beside a slot to store or replace the current framing and active image controls. Click a saved slot to recall it. Use the pencil beside any slot to rename it without changing its values. Clear the name to restore the default label. The three slots are stored in `~/.config/OBSBot-Control/presets.yaml`. [Camera profiles and file format](docs/GTK-CAMERA-PROFILES.md)

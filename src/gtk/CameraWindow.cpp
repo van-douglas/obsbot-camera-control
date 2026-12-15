@@ -44,6 +44,9 @@ CameraWindow::CameraWindow(GtkWindow *window) : m_window(window)
     };
     m_controls.confirmRestart = [this](const CameraFeature &feature) { confirmRestart(feature); };
     m_controls.upload = [this] { upload(); };
+    g_signal_connect(window, "notify::is-active", G_CALLBACK(+[](GtkWindow *, GParamSpec *, CameraWindow *self) {
+        self->focusChanged();
+    }), this);
     g_signal_connect(window, "close-request", G_CALLBACK(+[](GtkWindow *, CameraWindow *self) -> gboolean {
         if (self->m_uploading)
             self->showToast("Wait for the sleep background upload to finish");
@@ -198,6 +201,7 @@ GtkWidget *CameraWindow::previewPane(AdwOverlaySplitView *split)
     m_button = GTK_BUTTON(gtk_button_new());
     gtk_box_append(GTK_BOX(m_bar), GTK_WIDGET(m_button));
     g_signal_connect(m_button, "clicked", G_CALLBACK(+[](GtkButton *, CameraWindow *self) {
+        self->m_previewReleased = false;
         self->m_previewWanted = !self->m_preview.running();
         self->m_retryUntil = 0;
         self->savePreview();
@@ -210,8 +214,10 @@ GtkWidget *CameraWindow::previewPane(AdwOverlaySplitView *split)
         if (self->m_updating || index > self->m_outputs.size())
             return;
         self->m_output = index ? self->m_outputs[index - 1] : -1;
-        if (index)
+        if (index) {
+            self->m_previewReleased = false;
             self->m_previewWanted = true;
+        }
         self->savePreview();
         self->updatePreview();
     }), this);
@@ -406,7 +412,7 @@ void CameraWindow::checkCamera()
         if (selected < m_devices.size() && m_devices[selected].path == m_camera.devicePath() &&
             m_profile->address() == m_address) {
             m_controls.poll();
-            if (m_previewWanted && !m_preview.running() && now < m_retryUntil)
+            if (m_previewWanted && !m_previewReleased && !m_preview.running() && now < m_retryUntil)
                 updatePreview();
             return;
         }
@@ -581,12 +587,36 @@ void CameraWindow::setPreviewHidden(bool hidden)
     }
 }
 
+void CameraWindow::focusChanged()
+{
+    if (gtk_window_is_active(m_window)) {
+        // Only the first activation may start a preview automatically.
+        if (m_waitingForFocus) {
+            m_waitingForFocus = false;
+            if (m_profile && m_controls.releaseOnFocusLoss() && !m_preview.running())
+                updatePreview();
+        }
+        return;
+    }
+    if (!m_controls.releaseOnFocusLoss() || m_output >= 0)
+        return;
+    m_retryUntil = 0;
+    m_previewReleased = true;
+    if (m_profile && m_previewWanted && !m_previewHidden)
+        updatePreview();
+}
+
 void CameraWindow::updatePreview()
 {
     if (m_previewHidden)
         gtk_stack_set_visible_child_name(m_stack, "controls");
     if (!m_previewWanted || (m_previewHidden && m_output < 0)) {
         showStatus("Preview Off", "Camera controls are still available.");
+        return;
+    }
+    if (m_output < 0 && (m_previewReleased ||
+                         (m_controls.releaseOnFocusLoss() && !gtk_window_is_active(m_window)))) {
+        showStatus("Camera Released", "Other apps can use the camera. Select Start Preview to resume.");
         return;
     }
     const auto index = gtk_drop_down_get_selected(m_formatMenu);

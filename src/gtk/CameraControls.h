@@ -15,6 +15,7 @@ public:
     void poll();
     void setPreviewRate(unsigned fps);
     void setBusy(bool busy);
+    bool releaseOnFocusLoss() const { return m_releaseOnFocusLoss; }
 
     std::function<void(const char *)> notify;
     std::function<void(int)> rotate;
@@ -42,6 +43,7 @@ private:
     GtkWidget *m_menu = nullptr;
     std::vector<GtkWidget *> m_recall;
     std::vector<Action> m_readers, m_numericReaders;
+    bool m_releaseOnFocusLoss = true;
     bool m_updating = false;
     std::string m_selectedPage;
 };
