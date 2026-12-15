@@ -137,3 +137,18 @@ if(OBSBOT_BUILD_OBS_SOURCE)
     target_link_libraries(obsbot-meet-se2 PRIVATE OBS::libobs Qt6::Gui Threads::Threads)
     set_target_properties(obsbot-meet-se2 PROPERTIES PREFIX "")
 endif()
+
+option(OBSBOT_BUILD_GTK_GUI "Build the experimental GNOME camera controls" OFF)
+if(OBSBOT_BUILD_GTK_GUI)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GTK_GUI REQUIRED IMPORTED_TARGET gtk4 libadwaita-1>=1.4 gstreamer-1.0)
+    add_executable(obsbot-gtk
+        src/gtk/main.cpp
+        src/gtk/CameraPreview.cpp
+        src/gtk/CameraPreview.h
+        src/gui/V4l2Backend.cpp
+    )
+    set_target_properties(obsbot-gtk PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(obsbot-gtk PRIVATE src/gui src/common)
+    target_link_libraries(obsbot-gtk PRIVATE PkgConfig::GTK_GUI)
+endif()

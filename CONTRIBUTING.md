@@ -14,6 +14,22 @@ For a clean rebuild:
 ./build.sh build --confirm
 ```
 
+### Experimental GNOME application
+
+The optional GTK application supports the Meet SE 2 with a 1080p30 MJPEG
+preview and autofocus. It starts the preview when the camera connects.
+Stop the preview to release the stream for another application.
+
+Install the usual build dependencies below plus GTK 4, libadwaita 1.4 or
+later, and GStreamer 1.0 development files. The preview uses the GStreamer
+plugins `v4l2src`, `jpegdec`, `videoconvert`, and `gtk4paintablesink`.
+
+```bash
+cmake -S . -B build-gtk -DOBSBOT_BUILD_GTK_GUI=ON
+cmake --build build-gtk --target obsbot-gtk
+./bin/obsbot-gtk
+```
+
 ## Dependencies
 
 **Build**: cmake, make, gcc/g++, qt6-base, qt6-multimedia, pkg-config
@@ -49,6 +65,7 @@ src/
 │   ├── PTZControlWidget.cpp/h         # Preset management
 │   ├── CameraSettingsWidget.cpp/h     # Image settings
 │   └── CameraPreviewWidget.cpp/h      # Live preview
+├── gtk/           # Experimental GTK 4 and libadwaita GUI
 ├── cli/           # CLI tool
 └── common/        # Shared code (config, camera controller)
 ```
