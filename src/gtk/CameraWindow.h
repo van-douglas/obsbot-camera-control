@@ -12,9 +12,11 @@ public:
 
 private:
     void checkCamera();
+    void updateDevices();
     void disconnectCamera();
     void updateFormats();
     void updatePreview();
+    void setPreviewHidden(bool hidden);
     void showStatus(const char *title, const char *description);
     void showToast(const char *message);
     void confirmRestart(const CameraFeature &feature);
@@ -37,7 +39,10 @@ private:
     CameraPreview m_preview;
     std::vector<CameraPreview::Format> m_formats;
     std::string m_address;
-    std::string m_format = "1080p · 30 fps";
+    CameraDiscovery m_discovery;
+    std::vector<CameraDevice> m_devices;
+    GtkDropDown *m_deviceMenu;
+    std::string m_selectedPort, m_selectedModel;
     std::string m_restartPort;
     std::string m_oldAddress;
     gint64 m_restartDeadline = 0;
@@ -49,6 +54,11 @@ private:
     guint m_timer = 0;
 
     GtkWindow *m_window;
+    AdwOverlaySplitView *m_split;
+    GtkWidget *m_sidebarToggle;
+    GtkButton *m_previewToggle;
+    bool m_previewHidden = false;
+    int m_expandedWidth = 1200;
     AdwToastOverlay *m_toasts;
     AdwWindowTitle *m_title;
     GtkStack *m_stack;

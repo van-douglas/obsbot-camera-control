@@ -111,6 +111,17 @@ Probed via standard `UVCIOC_CTRL_QUERY` ioctl:
 
 Selector 6 returns a packed struct with live camera state — AI mode, tracking status, feature enables, image settings. This is readable from any language that can do a V4L2 ioctl, no SDK required.
 
+### Meet 2 controls in GTK
+
+The GTK profile checks the [reported USB ID](https://pokerpanel.app/webcam/3564-fefb) `3564:fefb` and the V4L2 card name `OBSBOT Meet 2` before querying unit 2, selector 6. A 60-byte GET_CUR must start with `24` hex. The Meet SE 2 uses `27` and a separate status layout. An unexpected reply leaves standard V4L2 controls available.
+
+| Control | GET_CUR byte offset (decimal) | SET_CUR prefix (hex) | SDK reference |
+|---|---:|---|---|
+| Horizontal mirror | 19 | `14 01 vv` | `cameraSetImageFlipHorizonU` |
+| Microphone auto gain | 25 | `17 01 vv` | `cameraSetAudioAutoGainU` |
+
+Offsets start at zero and follow the SDK’s `CameraStatus.tiny` layout. The switch value is 00 or 01 and the remaining 57 command bytes are zero. GTK prefers standard V4L2 horizontal flip when writable. It checks status before a vendor write and verifies the value with another GET_CUR afterward. These command mappings come from SDK inspection and simulated replies. Both still need testing on a physical Meet 2.
+
 All standard camera controls (brightness, contrast, zoom, pan, tilt, exposure, white balance, focus) are exposed as normal V4L2 controls by the kernel `uvcvideo` driver and work without the SDK.
 
 ## Bundled Open Source Components

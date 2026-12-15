@@ -30,6 +30,7 @@ private:
     void change(CameraFeature &feature, int value);
     void refresh(bool all = false);
     void preset(int slot, bool save);
+    void renamePreset(int slot);
     void updatePresets();
 
     Settings &m_settings;

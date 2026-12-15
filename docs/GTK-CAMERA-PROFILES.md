@@ -1,10 +1,12 @@
 # Adding a GTK camera profile
 
-The GTK app builds its controls from [CameraFeature declarations](../src/gtk/CameraProfile.h). The [Meet SE 2 profile](../src/gtk/MeetSe2Profile.cpp) is the first implementation. It uses standard V4L2 controls and adds model-specific USB commands. The window handles preview and output separately.
+The GTK app builds its controls from [CameraFeature declarations](../src/gtk/CameraProfile.h). The [generic V4L2 profile](../src/gtk/V4l2Profile.cpp) discovers standard controls, including hardware flips. The Meet 2 extends that profile with two [experimental UVC controls](SDK.md#meet-2-controls-in-gtk). The [Meet SE 2 profile](../src/gtk/MeetSe2Profile.cpp) registers its own framing, image, audio and device controls. Both OBSBOT profiles use the [shared extension unit transport](../src/gui/ObsbotUvc.h).
+
+Discovery prefers the Meet SE 2, then the Meet 2, then other streaming single-plane capture devices. It excludes metadata, loopback and output nodes. The camera picker uses a model and port to keep the selected camera across a reconnect. A different device node instance triggers rediscovery. Virtual output starts disabled after a switch. The window handles preview and output separately.
 
 ## Connect a camera
 
-1. Add a CameraProfile subclass to the GTK target in CMakeLists.txt. Match the camera in findCamera using verified identifiers and open its video capture node. Use a stable identifier for id(), a display label for name(), a reconnect identity for address() and a physical location for port().
+1. Add a CameraProfile subclass to the GTK target in CMakeLists.txt. Match the camera in `probe()` using verified identifiers and register its factory in `openCamera()`. Keep unknown devices on the generic profile. Use a stable identifier for id(), a display label for name(), a reconnect identity for address() and a physical location for port().
 2. In discover(), clear the previous feature list and register supported capabilities. Call standardImage() for common V4L2 image controls and standardFraming() for cameras that support pan, tilt or zoom. Supply an enable predicate when tracking takes control of positioning.
 3. Register additional controls with group() and add(). Keep device commands inside the profile or backend. The page and group strings determine placement. A read callback returning an empty optional at discovery omits the row. A disabled row stays visible so users can see which controls become available in manual mode. Empty groups and pages never appear.
 4. Have poll() refresh cached device state. Return true if the set of capabilities changes and the app needs to rediscover them. Keep feature references stable until the UI disconnects. Override supportsRotation() and rotation() for cameras that report physical orientation.
@@ -30,7 +32,7 @@ Register mode selectors before dependent manual controls. Choice values use devi
 
 ## Persistence
 
-The GTK app keeps two files in `~/.config/OBSBot-Control/`. A settings section uses the camera model ID. Preset sections append the slot number, for example `meet_se_2_1`. Identical camera models share settings. Files contain mappings of identifier keys to decimal integers. Switches use 0 and 1. The timer uses negative seconds when disabled. Preview format uses height and fps for the supported 16:9 MJPEG modes.
+The GTK app keeps two files in `~/.config/OBSBot-Control/`. A settings section uses the camera model ID. Preset sections append the slot number, for example `meet_se_2_1`. Identical camera models share settings. Camera values are decimal integers. A preset section may also have a single-line string under `name`. Labels stay separate from camera controls. Saving new values preserves the name, and naming an empty slot leaves recall disabled until you save values. Switches use 0 and 1. The timer uses negative seconds when disabled. Generic USB model IDs use `v4l2_<vendor>_<product>`. Other cameras use a hash of the driver and card name. Preview format uses width, height, raw (0 for MJPEG or 1 for YUYV), and the exact frame rate as fps divided by fps_denominator. Older entries with only height and fps default to MJPEG and denominator 1.
 
 ```yaml
 meet_se_2:
@@ -40,6 +42,15 @@ meet_se_2:
   rotation_locked: 0
   autofocus: 1
   anti_flicker: 2
+```
+
+For example, the first slot in `presets.yaml` might contain
+
+```yaml
+meet_se_2_1:
+  name: 'Desk camera'
+  zoom: 2
+  autofocus: 1
 ```
 
 - **Preset** includes a control in startup settings and the three user presets.

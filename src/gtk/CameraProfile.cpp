@@ -85,10 +85,15 @@ void CameraProfile::number(const char *key, const char *title, uint32_t control,
     field.step = range.step;
     if (control == V4L2_CID_ZOOM_ABSOLUTE)
         field.pageSteps = 1;
+    if (divisor == 3600 && (range.min % divisor || range.step % divisor)) {
+        field.title = std::string(control == V4L2_CID_PAN_ABSOLUTE ? "Pan" : "Tilt") + " (arcsec)";
+        divisor = 1;
+    }
     field.divisor = divisor;
     field.enabled = enabled;
     field.live = control == V4L2_CID_ZOOM_ABSOLUTE;
-    if (control == V4L2_CID_RED_BALANCE || control == V4L2_CID_BLUE_BALANCE) {
+    if ((control == V4L2_CID_RED_BALANCE || control == V4L2_CID_BLUE_BALANCE) &&
+        camera.getWhiteBalanceChannels()) {
         const bool red = control == V4L2_CID_RED_BALANCE;
         field.read = [this, red]() -> std::optional<int> {
             const auto channels = camera.getWhiteBalanceChannels();
@@ -139,7 +144,10 @@ void CameraProfile::standardImage()
         const auto mode = camera.getControlValue(V4L2_CID_EXPOSURE_AUTO);
         return !mode || *mode == V4L2_EXPOSURE_MANUAL || *mode == V4L2_EXPOSURE_SHUTTER_PRIORITY;
     });
+    control("image_auto_gain", "Automatic Gain", V4L2_CID_AUTOGAIN);
     number("gain", "Gain", V4L2_CID_GAIN, 1, [this] {
+        if (auto automatic = camera.getControlValue(V4L2_CID_AUTOGAIN))
+            return *automatic == 0;
         return camera.getControlValue(V4L2_CID_EXPOSURE_AUTO).value_or(V4L2_EXPOSURE_MANUAL) == V4L2_EXPOSURE_MANUAL;
     });
     number("backlight", "Backlight", V4L2_CID_BACKLIGHT_COMPENSATION, 1, [this] {
@@ -158,5 +166,6 @@ void CameraProfile::standardImage()
     number("contrast", "Contrast", V4L2_CID_CONTRAST);
     number("saturation", "Saturation", V4L2_CID_SATURATION);
     number("sharpness", "Sharpness", V4L2_CID_SHARPNESS);
+    number("gamma", "Gamma", V4L2_CID_GAMMA);
     number("hue", "Hue", V4L2_CID_HUE);
 }

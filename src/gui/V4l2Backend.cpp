@@ -1,4 +1,5 @@
 #include "V4l2Backend.h"
+#include "ObsbotUvc.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
@@ -12,15 +13,13 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
-#include <linux/usb/video.h>
-#include <linux/uvcvideo.h>
 #include <linux/videodev2.h>
 #include <mutex>
 #include <thread>
 
 namespace {
 
-using MeetSe2ExtensionPayload = std::array<unsigned char, 60>;
+using ObsbotUvc::Payload;
 constexpr uint8_t kMeetSe2CameraControl = 0x02;
 constexpr uint8_t kMeetSe2DeviceInfo = 0x0d;
 constexpr uint16_t kMeetSe2GetFirmwareVersion = 0x0408;
@@ -38,30 +37,24 @@ std::mutex meetSe2FramedMutex;
 std::mutex meetSe2SleepBackgroundMutex;
 uint16_t meetSe2FrameSequence = 1;
 
-bool queryMeetSe2Extension(int fd, unsigned char request, MeetSe2ExtensionPayload &data, uint8_t selector = 6)
-{
-    uvc_xu_control_query query{2, selector, request, static_cast<uint16_t>(data.size()), data.data()};
-    return ioctl(fd, UVCIOC_CTRL_QUERY, &query) == 0;
-}
-
-void writeLe16(MeetSe2ExtensionPayload &payload, size_t offset, uint16_t value)
+void writeLe16(Payload &payload, size_t offset, uint16_t value)
 {
     payload[offset] = value & 0xff;
     payload[offset + 1] = value >> 8;
 }
 
-uint16_t readLe16(const MeetSe2ExtensionPayload &payload, size_t offset)
+uint16_t readLe16(const Payload &payload, size_t offset)
 {
     return payload[offset] | (payload[offset + 1] << 8);
 }
 
-void writeLe32(MeetSe2ExtensionPayload &payload, size_t offset, uint32_t value)
+void writeLe32(Payload &payload, size_t offset, uint32_t value)
 {
     writeLe16(payload, offset, value & 0xffff);
     writeLe16(payload, offset + 2, value >> 16);
 }
 
-uint32_t readLe32(const MeetSe2ExtensionPayload &payload, size_t offset)
+uint32_t readLe32(const Payload &payload, size_t offset)
 {
     return readLe16(payload, offset) | (uint32_t(readLe16(payload, offset + 2)) << 16);
 }
@@ -87,7 +80,7 @@ struct MeetSe2FrameArgument {
 int sendMeetSe2Frame(int fd, uint8_t recipient, uint16_t commandId, uint16_t sequence,
                      std::optional<MeetSe2FrameArgument> argument)
 {
-    MeetSe2ExtensionPayload frame{0xaa, 0x01, 0, 0, 12, 0, 0, 0, 0x0a, recipient};
+    Payload frame{0xaa, 0x01, 0, 0, 12, 0, 0, 0, 0x0a, recipient};
     if (argument)
         frame[1] = argument->flags;
     writeLe16(frame, 2, sequence);
@@ -99,7 +92,7 @@ int sendMeetSe2Frame(int fd, uint8_t recipient, uint16_t commandId, uint16_t seq
             frame[16 + index] = (argument->value >> (8 * index)) & 0xff;
         writeLe16(frame, 14, crc16Usb(frame.data() + 12, 4 + argument->length));
     }
-    return queryMeetSe2Extension(fd, UVC_SET_CUR, frame, 2) ? 0 : -errno;
+    return ObsbotUvc::query(fd, UVC_SET_CUR, frame, 2) ? 0 : -errno;
 }
 
 std::optional<uint32_t> readMeetSe2FrameValue(int fd, uint8_t recipient, uint16_t commandId, uint16_t dataLength)
@@ -110,8 +103,8 @@ std::optional<uint32_t> readMeetSe2FrameValue(int fd, uint8_t recipient, uint16_
 
     for (int attempt = 0; attempt < 6; ++attempt) {
         std::this_thread::sleep_for(std::chrono::milliseconds(8));
-        MeetSe2ExtensionPayload reply{};
-        if (!queryMeetSe2Extension(fd, UVC_GET_CUR, reply, 2))
+        Payload reply{};
+        if (!ObsbotUvc::query(fd, UVC_GET_CUR, reply, 2))
             return std::nullopt;
         if (reply[0] != 0xaa || reply[1] != 0x29 || readLe16(reply, 2) != sequence ||
             readLe16(reply, 4) != 12 || reply[8] != recipient || reply[9] != 0x0a ||
@@ -142,8 +135,8 @@ std::optional<int> readMeetSe2WideAutoSleepSeconds(int fd)
 
 V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
 {
-    MeetSe2ExtensionPayload status{};
-    if (!queryMeetSe2Extension(fd, UVC_GET_CUR, status) || status[0] != 0x27)
+    Payload status{};
+    if (!ObsbotUvc::readStatus(fd, status, 0x27))
         return {};
 
     V4l2Backend::MeetSe2Controls controls;
@@ -423,8 +416,8 @@ int V4l2Backend::setMeetSe2HDR(bool enabled) const
     if (!current) {
         result = -EIO;
     } else if (*current != enabled) {
-        MeetSe2ExtensionPayload command{0x01, 0x01, static_cast<unsigned char>(enabled)};
-        if (!queryMeetSe2Extension(fd, UVC_SET_CUR, command))
+        Payload command{0x01, 0x01, static_cast<unsigned char>(enabled)};
+        if (!ObsbotUvc::query(fd, UVC_SET_CUR, command))
             result = -errno;
         else if (readMeetSe2Controls(fd).hdr != enabled)
             result = -EIO;
@@ -463,7 +456,7 @@ int V4l2Backend::setMeetSe2FaceFocus(bool enabled) const
 
 int V4l2Backend::setMeetSe2Mirror(bool mirrored) const
 {
-    const int result = setMeetSe2ByteControl(0x14, static_cast<uint8_t>(mirrored));
+    const int result = setMeetSe2ByteControl(ObsbotUvc::Mirror, static_cast<uint8_t>(mirrored));
     if (result != 0)
         return result;
 
@@ -484,7 +477,7 @@ int V4l2Backend::setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) c
     if (fd < 0)
         return -errno;
 
-    MeetSe2ExtensionPayload command{0x00, 0x01, 0x00};
+    Payload command{0x00, 0x01, 0x00};
     if (mode) {
         switch (*mode) {
             case MeetSe2FramingMode::Group: command = {0x0d, 0x02, 0x00, 0xff}; break;
@@ -492,7 +485,7 @@ int V4l2Backend::setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) c
             case MeetSe2FramingMode::UpperBody: command = {0x0d, 0x02, 0x01, 0x01}; break;
         }
     }
-    const int result = queryMeetSe2Extension(fd, UVC_SET_CUR, command) ? 0 : -errno;
+    const int result = ObsbotUvc::query(fd, UVC_SET_CUR, command) ? 0 : -errno;
     ::close(fd);
     return result;
 }
@@ -521,13 +514,13 @@ int V4l2Backend::updateMeetSe2Gestures(const MeetSe2GestureChange &change, MeetS
         };
         if (!(requested == *current)) {
             // Opcode 0x20 replaces all five gesture setting bytes in one write.
-            MeetSe2ExtensionPayload command{
+            Payload command{
                 0x20, 0x05, static_cast<uint8_t>(requested.autoFraming),
                 requested.framingMode, static_cast<uint8_t>(requested.zoomEnabled),
                 static_cast<uint8_t>(requested.zoomRatio & 0xff),
                 static_cast<uint8_t>(requested.zoomRatio >> 8)
             };
-            if (!queryMeetSe2Extension(fd, UVC_SET_CUR, command))
+            if (!ObsbotUvc::query(fd, UVC_SET_CUR, command))
                 result = -errno;
         }
     }
@@ -545,7 +538,7 @@ int V4l2Backend::setMeetSe2NoiseReduction(MeetSe2NoiseReduction level) const
 
 int V4l2Backend::setMeetSe2AudioAutoGain(bool enabled) const
 {
-    return setMeetSe2ByteControl(0x17, static_cast<uint8_t>(enabled));
+    return setMeetSe2ByteControl(ObsbotUvc::AudioAutoGain, static_cast<uint8_t>(enabled));
 }
 
 int V4l2Backend::setMeetSe2RadioDistance(MeetSe2RadioDistance distance) const
@@ -645,9 +638,9 @@ int V4l2Backend::setMeetSe2SleepBackground(int index) const
         return -ENOENT;
     }
 
-    MeetSe2ExtensionPayload command{0x0e, 0x02, 0x00, static_cast<uint8_t>(index)};
+    Payload command{0x0e, 0x02, 0x00, static_cast<uint8_t>(index)};
     int result = -EIO;
-    if (queryMeetSe2Extension(fd, UVC_SET_CUR, command)) {
+    if (ObsbotUvc::query(fd, UVC_SET_CUR, command)) {
         for (int attempt = 0; attempt < 5; ++attempt) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             if (readMeetSe2Controls(fd).sleepBackgroundIndex == index) {
@@ -675,13 +668,13 @@ int V4l2Backend::uploadMeetSe2SleepBackground(const uint8_t *jpeg, size_t size) 
         return -errno;
 
     const std::lock_guard<std::mutex> lock(meetSe2SleepBackgroundMutex);
-    const auto send = [fd](MeetSe2ExtensionPayload &payload) {
-        return queryMeetSe2Extension(fd, UVC_SET_CUR, payload, kMeetSe2SleepBackgroundUploadSelector);
+    const auto send = [fd](Payload &payload) {
+        return ObsbotUvc::query(fd, UVC_SET_CUR, payload, kMeetSe2SleepBackgroundUploadSelector);
     };
     const auto transfer = [&]() -> int {
         // The fixed slot is separate from the two built-in images.
         constexpr char path[] = "/app/private/mask3.jpg";
-        MeetSe2ExtensionPayload start{};
+        Payload start{};
         writeLe32(start, 1, static_cast<uint32_t>(size));
         writeLe16(start, 5, kMeetSe2SleepBackgroundChunkSize);
         std::copy_n(path, sizeof(path), start.begin() + 7);
@@ -693,7 +686,7 @@ int V4l2Backend::uploadMeetSe2SleepBackground(const uint8_t *jpeg, size_t size) 
         size_t offset = 0;
         while (offset < size) {
             const auto length = static_cast<uint16_t>(std::min<size_t>(kMeetSe2SleepBackgroundChunkSize, size - offset));
-            MeetSe2ExtensionPayload chunk{0x04};
+            Payload chunk{0x04};
             writeLe32(chunk, 1, ++sequence);
             writeLe16(chunk, 7, length);
             std::copy_n(jpeg + offset, length, chunk.begin() + 9);
@@ -705,8 +698,8 @@ int V4l2Backend::uploadMeetSe2SleepBackground(const uint8_t *jpeg, size_t size) 
 
         for (int attempt = 0; attempt < 100; ++attempt) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            MeetSe2ExtensionPayload reply{};
-            if (!queryMeetSe2Extension(fd, UVC_GET_CUR, reply, kMeetSe2SleepBackgroundUploadSelector))
+            Payload reply{};
+            if (!ObsbotUvc::query(fd, UVC_GET_CUR, reply, kMeetSe2SleepBackgroundUploadSelector))
                 return -errno;
             if (reply[0] == 2 && readLe32(reply, 1) == sequence &&
                 readLe32(reply, 5) == size && readLe16(reply, 9) == kMeetSe2SleepBackgroundChunkSize)
@@ -717,7 +710,7 @@ int V4l2Backend::uploadMeetSe2SleepBackground(const uint8_t *jpeg, size_t size) 
 
     int result = -EOPNOTSUPP;
     if (readMeetSe2Controls(fd).sleepBackgroundIndex) {
-        MeetSe2ExtensionPayload reset{0x01};
+        Payload reset{0x01};
         if (send(reset)) {
             result = transfer();
             if (!send(reset) && result == 0)
@@ -761,9 +754,9 @@ int V4l2Backend::setMeetSe2AutoSleepSeconds(int seconds, bool wideTimer) const
             }
         }
     } else {
-        MeetSe2ExtensionPayload command{0x0b, 2};
+        Payload command{0x0b, 2};
         writeLe16(command, 2, static_cast<uint16_t>(seconds));
-        result = queryMeetSe2Extension(fd, UVC_SET_CUR, command) ? 0 : -errno;
+        result = ObsbotUvc::query(fd, UVC_SET_CUR, command) ? 0 : -errno;
     }
     ::close(fd);
     return result;
@@ -782,8 +775,7 @@ int V4l2Backend::setMeetSe2ByteControl(uint8_t opcode, uint8_t value) const
     const int fd = openDevice();
     if (fd < 0)
         return -errno;
-    MeetSe2ExtensionPayload command{opcode, 0x01, value};
-    const int result = queryMeetSe2Extension(fd, UVC_SET_CUR, command) ? 0 : -errno;
+    const int result = ObsbotUvc::setByte(fd, opcode, value) ? 0 : -errno;
     ::close(fd);
     return result;
 }

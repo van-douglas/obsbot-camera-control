@@ -17,6 +17,9 @@ public:
 
     struct Format {
         unsigned width, height, fps;
+        unsigned denominator = 1;
+        bool raw = false;
+        unsigned rate() const { return (fps + denominator - 1) / denominator; }
         std::string label() const;
     };
     static std::vector<Format> formats(const std::string &device);

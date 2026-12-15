@@ -222,10 +222,7 @@ bool MeetSe2Profile::poll()
 
 } // namespace
 
-std::unique_ptr<CameraProfile> findCamera(V4l2Backend &camera, const std::string &port)
+std::unique_ptr<CameraProfile> makeMeetSe2Profile(V4l2Backend &camera)
 {
-    const auto path = port.empty() ? V4l2Backend::findMeetSe2Device() : V4l2Backend::findObsbotDevice(port);
-    if (path.empty() || !camera.open(path))
-        return {};
     return std::make_unique<MeetSe2Profile>(camera);
 }

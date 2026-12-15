@@ -307,18 +307,54 @@ GtkWidget *CameraControls::presetMenu()
     for (int slot = 1; slot <= 3; ++slot) {
         auto *line = GTK_BOX(gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6));
         auto *recall = gtk_button_new();
+        auto *rename = gtk_button_new_from_icon_name("document-edit-symbolic");
+        gtk_widget_set_tooltip_text(rename, "Rename preset");
         auto *save = gtk_button_new_from_icon_name("document-save-symbolic");
         gtk_widget_set_tooltip_text(save, "Save current framing and image settings in this slot");
         gtk_widget_set_hexpand(recall, true);
         gtk_box_append(line, recall);
+        gtk_box_append(line, rename);
         gtk_box_append(line, save);
         gtk_box_append(box, GTK_WIDGET(line));
         m_recall.push_back(recall);
         connectAction(recall, "clicked", [this, slot] { preset(slot, false); });
+        connectAction(rename, "clicked", [this, slot] { renamePreset(slot); });
         connectAction(save, "clicked", [this, slot] { preset(slot, true); });
     }
     updatePresets();
     return m_menu;
+}
+
+void CameraControls::renamePreset(int slot)
+{
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(m_menu));
+    if (!m_camera)
+        return;
+    const auto number = std::to_string(slot);
+    const auto section = m_camera->id() + "_" + number;
+    auto *dialog = ADW_ALERT_DIALOG(adw_alert_dialog_new("Rename Preset", "Leave the name blank to restore the default."));
+    auto *entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), ("Preset " + number).c_str());
+    gtk_entry_set_activates_default(GTK_ENTRY(entry), true);
+    gtk_editable_set_text(GTK_EDITABLE(entry), m_presets.name(section).c_str());
+    gtk_editable_select_region(GTK_EDITABLE(entry), 0, -1);
+    adw_alert_dialog_set_extra_child(dialog, entry);
+    adw_dialog_set_focus(ADW_DIALOG(dialog), entry);
+    adw_alert_dialog_add_responses(dialog, "cancel", "Cancel", "rename", "Rename", nullptr);
+    adw_alert_dialog_set_close_response(dialog, "cancel");
+    adw_alert_dialog_set_default_response(dialog, "rename");
+    adw_alert_dialog_set_response_appearance(dialog, "rename", ADW_RESPONSE_SUGGESTED);
+    auto *action = new Action([this, entry, section] {
+        g_autofree char *name = g_strdup(gtk_editable_get_text(GTK_EDITABLE(entry)));
+        if (!m_presets.rename(section, g_strstrip(name)))
+            notify("Could not rename preset");
+        updatePresets();
+    });
+    g_signal_connect_data(dialog, "response", G_CALLBACK(+[](AdwAlertDialog *, const char *response, Action *action) {
+        if (g_str_equal(response, "rename"))
+            (*action)();
+    }), action, [](gpointer data, GClosure *) { delete static_cast<Action *>(data); }, G_CONNECT_DEFAULT);
+    adw_dialog_present(ADW_DIALOG(dialog), m_menu);
 }
 
 void CameraControls::updatePresets()
@@ -332,8 +368,19 @@ void CameraControls::updatePresets()
     gtk_widget_set_tooltip_text(m_menu, m_presets.valid() ? "Save and recall camera settings" : "Invalid presets.yaml");
     for (size_t i = 0; m_camera && i < m_recall.size(); ++i) {
         const auto number = std::to_string(i + 1);
-        const bool empty = m_presets.get(m_camera->id() + "_" + number).empty();
-        gtk_button_set_label(GTK_BUTTON(m_recall[i]), ("Preset " + number + (empty ? " (Empty)" : "")).c_str());
+        const auto section = m_camera->id() + "_" + number;
+        const bool empty = m_presets.get(section).empty();
+        auto label = m_presets.name(section);
+        if (label.empty())
+            label = "Preset " + number;
+        if (empty)
+            label += " (Empty)";
+        auto *button = GTK_BUTTON(m_recall[i]);
+        gtk_button_set_label(button, label.c_str());
+        auto *text = GTK_LABEL(gtk_button_get_child(button));
+        gtk_label_set_max_width_chars(text, 20);
+        gtk_label_set_ellipsize(text, PANGO_ELLIPSIZE_END);
+        gtk_widget_set_tooltip_text(m_recall[i], label.c_str());
         gtk_widget_set_sensitive(m_recall[i], !empty);
     }
 }

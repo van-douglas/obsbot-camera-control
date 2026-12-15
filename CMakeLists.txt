@@ -149,6 +149,8 @@ if(OBSBOT_BUILD_GTK_GUI)
         src/gtk/CameraProfile.cpp
         src/gtk/CameraProfile.h
         src/gtk/MeetSe2Profile.cpp
+        src/gtk/V4l2Profile.cpp
+        src/gui/ObsbotUvc.h
         src/gtk/Settings.cpp
         src/gtk/Settings.h
         src/gtk/SleepBackground.cpp

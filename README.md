@@ -138,7 +138,9 @@ The build script automatically:
 
 ## Experimental GNOME app
 
-[Build the optional GTK 4 target](CONTRIBUTING.md#experimental-gnome-application) and run `./bin/obsbot-gtk` with a Meet SE 2 connected. The app reads the camera directly and leaves the Qt settings file alone.
+[Build the optional GTK 4 target](CONTRIBUTING.md#experimental-gnome-application) and run `./bin/obsbot-gtk` with a Linux V4L2 webcam connected. The GTK app uses no OBSBOT SDK and leaves the Qt settings file alone. With multiple cameras, choose the one to preview and control from the header. Each entry shows the camera name and device path so you can distinguish identical models. If it disconnects, the app waits for that model on the same port or lets you choose a different camera.
+
+Standard controls appear according to the camera’s capabilities. The Meet SE 2 has a dedicated profile. Experimental Meet 2 support adds mirror and microphone auto gain when the camera returns the expected status. These two Meet 2 controls still need hardware verification.
 
 Use the sidebar button in the header to show or hide the controls.
 
@@ -147,11 +149,11 @@ Use the sidebar button in the header to show or hide the controls.
 - **Audio** controls microphone availability, noise reduction, distance and automatic gain.
 - **Device** shows firmware and controls the status light, orientation, high-resolution mode, sleep background and timer. Changing high-resolution mode or microphone availability prompts for a camera restart.
 
-The preview menu lists whole-number MJPEG frame rates reported by V4L2. Use the rotation lock to hold the current preview orientation. The snapshot button saves a PNG in the OBSBOT folder under Pictures. Stop preview to release the stream while keeping the controls available.
+The preview menu lists discrete MJPEG and YUYV modes, including fractional frame rates. On the Meet SE 2, use the rotation lock to hold the current preview orientation. The snapshot button saves a PNG in the OBSBOT folder under Pictures. Use the eye button in the header to hide the preview and keep the controls in a compact window. Click it again to restore the preview. The app remembers this layout. Hiding the preview releases the stream unless virtual webcam output is active. **Stop Preview** stops both.
 
 ### Settings and presets
 
-The GTK app saves changes in `~/.config/OBSBot-Control/settings.yaml`. Open **Presets** and use the save icon beside a slot to store or replace the current framing and active image controls. Click a saved slot to recall it. The three slots are stored in `~/.config/OBSBot-Control/presets.yaml`. [Camera profiles and file format](docs/GTK-CAMERA-PROFILES.md)
+The GTK app saves changes in `~/.config/OBSBot-Control/settings.yaml`. Open **Presets** and use the save icon beside a slot to store or replace the current framing and active image controls. Click a saved slot to recall it. Use the pencil beside any slot to rename it without changing its values. Clear the name to restore the default label. The three slots are stored in `~/.config/OBSBot-Control/presets.yaml`. [Camera profiles and file format](docs/GTK-CAMERA-PROFILES.md)
 
 In **Device → Sleep**, choose **Upload Sleep Background** and select a JPEG or PNG. Uploading replaces the camera's single custom image and selects it for the next sleep transition.
 

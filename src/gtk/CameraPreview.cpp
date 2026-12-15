@@ -5,13 +5,16 @@
 #include <filesystem>
 #include <cstring>
 #include <cstdio>
+#include <numeric>
 #include <linux/videodev2.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 
 std::string CameraPreview::Format::label() const
 {
-    return std::to_string(height) + "p · " + std::to_string(fps) + " fps";
+    g_autofree char *label = g_strdup_printf("%u×%u · %.*f fps%s", width, height, denominator == 1 ? 0 : 2,
+                                            double(fps) / denominator, raw ? " · YUYV" : "");
+    return label;
 }
 
 std::vector<CameraPreview::Format> CameraPreview::formats(const std::string &device)
@@ -20,22 +23,24 @@ std::vector<CameraPreview::Format> CameraPreview::formats(const std::string &dev
     const int fd = open(device.c_str(), O_RDWR | O_NONBLOCK);
     if (fd < 0)
         return result;
-    v4l2_frmsizeenum size{};
-    size.pixel_format = V4L2_PIX_FMT_MJPEG;
-    for (; ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &size) == 0; ++size.index) {
-        if (size.type != V4L2_FRMSIZE_TYPE_DISCRETE)
-            continue;
-        v4l2_frmivalenum interval{};
-        interval.pixel_format = size.pixel_format;
-        interval.width = size.discrete.width;
-        interval.height = size.discrete.height;
-        for (; ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &interval) == 0; ++interval.index) {
-            const auto rate = interval.discrete;
-            if (interval.type != V4L2_FRMIVAL_TYPE_DISCRETE || !rate.numerator || rate.denominator % rate.numerator)
+    for (auto pixelFormat : {V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_YUYV}) {
+        v4l2_frmsizeenum size{};
+        size.pixel_format = pixelFormat;
+        for (; ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &size) == 0; ++size.index) {
+            if (size.type != V4L2_FRMSIZE_TYPE_DISCRETE)
                 continue;
-            const unsigned fps = rate.denominator / rate.numerator;
-            if (fps)
-                result.push_back({interval.width, interval.height, fps});
+            v4l2_frmivalenum interval{};
+            interval.pixel_format = size.pixel_format;
+            interval.width = size.discrete.width;
+            interval.height = size.discrete.height;
+            for (; ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &interval) == 0; ++interval.index) {
+                const auto rate = interval.discrete;
+                if (interval.type != V4L2_FRMIVAL_TYPE_DISCRETE || !rate.numerator || !rate.denominator)
+                    continue;
+                const auto divisor = std::gcd(rate.denominator, rate.numerator);
+                result.push_back({interval.width, interval.height, rate.denominator / divisor,
+                                  rate.numerator / divisor, pixelFormat == V4L2_PIX_FMT_YUYV});
+            }
         }
     }
     close(fd);
@@ -103,7 +108,7 @@ bool configureOutput(int fd, CameraPreview::Format format)
         return false;
     v4l2_streamparm params{};
     params.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
-    params.parm.output.timeperframe = {1, format.fps};
+    params.parm.output.timeperframe = {format.denominator, format.fps};
     return ioctl(fd, VIDIOC_S_PARM, &params) == 0;
 }
 
@@ -150,9 +155,11 @@ void CameraPreview::start(const std::string &device, GtkPicture *picture, Format
     }
     // Use packed pixels to avoid a GTK Vulkan crash with multi-plane YUV on NVIDIA.
     g_autofree char *description = g_strdup_printf(
-        "v4l2src name=camera ! image/jpeg,width=%u,height=%u,framerate=%u/1 ! "
-        "jpegdec ! videoflip name=rotation ! %svideoconvert ! video/x-raw,format=BGRA ! "
-        "gtk4paintablesink name=preview sync=false", format.width, format.height, format.fps, branch ? branch : "");
+        "v4l2src name=camera ! %s,width=%u,height=%u,framerate=%u/%u ! "
+        "%svideoflip name=rotation ! %svideoconvert ! video/x-raw,format=BGRA ! "
+        "gtk4paintablesink name=preview sync=false",
+        format.raw ? "video/x-raw,format=YUY2" : "image/jpeg", format.width, format.height,
+        format.fps, format.denominator, format.raw ? "" : "jpegdec ! ", branch ? branch : "");
     m_pipeline = gst_parse_launch(description, &error);
     if (error || !m_pipeline) {
         onError(error ? error->message : "Could not create the video pipeline.");

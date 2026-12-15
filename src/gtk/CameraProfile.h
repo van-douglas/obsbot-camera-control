@@ -63,5 +63,20 @@ private:
     std::string m_page, m_group;
 };
 
-std::unique_ptr<CameraProfile> findCamera(V4l2Backend &camera, const std::string &port = {});
+struct CameraDevice
+{
+    std::string path, name, model, port, address;
+};
+
+class CameraDiscovery
+{
+public:
+    std::vector<CameraDevice> scan();
+
+private:
+    std::map<std::string, std::optional<CameraDevice>> m_nodes;
+};
+
+std::unique_ptr<CameraProfile> makeMeetSe2Profile(V4l2Backend &camera);
+std::unique_ptr<CameraProfile> openCamera(V4l2Backend &camera, const CameraDevice &device);
 #endif

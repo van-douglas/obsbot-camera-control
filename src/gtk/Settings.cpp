@@ -12,6 +12,18 @@ bool identifier(const std::string &name)
            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos;
 }
 
+bool validName(const std::string &name)
+{
+    if (!g_utf8_validate(name.data(), name.size(), nullptr))
+        return false;
+    for (const char *p = name.c_str(); *p; p = g_utf8_next_char(p)) {
+        const auto ch = g_utf8_get_char(p);
+        if (g_unichar_iscntrl(ch) || ch == 0x2028 || ch == 0x2029 || ch == 0xfffe || ch == 0xffff)
+            return false;
+    }
+    return true;
+}
+
 bool readMapping(yaml_document_t &doc, yaml_node_t *node, std::map<std::string, yaml_node_t *> &items)
 {
     if (!node || node->type != YAML_MAPPING_NODE)
@@ -62,11 +74,18 @@ bool Settings::load()
                 return false;
             const auto *first = reinterpret_cast<const char *>(value->data.scalar.value);
             const auto *end = first + value->data.scalar.length;
+            if (key == "name") {
+                std::string label(first, end);
+                if (!validName(label))
+                    return false;
+                m_sections[section].name = label;
+                continue;
+            }
             int number;
             const auto result = std::from_chars(first, end, number);
             if (result.ec != std::errc() || result.ptr != end)
                 return false;
-            m_sections[section][key] = number;
+            m_sections[section].values[key] = number;
         }
     }
     yaml_document_t extra;
@@ -81,7 +100,18 @@ const Values &Settings::get(const std::string &section) const
 {
     static const Values empty;
     const auto it = m_sections.find(section);
-    return m_valid && it != m_sections.end() ? it->second : empty;
+    return m_valid && it != m_sections.end() ? it->second.values : empty;
+}
+
+std::string Settings::name(const std::string &section) const
+{
+    const auto it = m_sections.find(section);
+    return m_valid && it != m_sections.end() ? it->second.name : std::string{};
+}
+
+bool Settings::rename(const std::string &section, const std::string &name)
+{
+    return validName(name) && write(section, {get(section), name});
 }
 
 bool Settings::update(const std::string &section, const Values &changes)
@@ -94,20 +124,34 @@ bool Settings::update(const std::string &section, const Values &changes)
 
 bool Settings::put(const std::string &section, const Values &values)
 {
+    return write(section, {values, name(section)});
+}
+
+bool Settings::write(const std::string &section, const Section &contents)
+{
     if (!m_valid || !identifier(section))
         return false;
     auto next = m_sections;
-    if (values.empty())
+    if (contents.values.empty() && contents.name.empty())
         next.erase(section);
     else
-        next[section] = values;
+        next[section] = contents;
 
-    // The schema only permits identifier keys and decimal integers.
     std::string yaml = next.empty() ? "{}\n" : "";
     for (const auto &[name, entries] : next) {
         yaml += name + ":\n";
-        for (const auto &[key, value] : entries) {
-            if (!identifier(key))
+        if (!entries.name.empty()) {
+            // YAML single-quoted scalars escape an apostrophe by doubling it.
+            yaml += "  name: '";
+            for (char ch : entries.name) {
+                if (ch == '\'')
+                    yaml += ch;
+                yaml += ch;
+            }
+            yaml += "'\n";
+        }
+        for (const auto &[key, value] : entries.values) {
+            if (key == "name" || !identifier(key))
                 return false;
             yaml += "  " + key + ": " + std::to_string(value) + "\n";
         }
