@@ -1,6 +1,8 @@
 # OBSBOT Meet SE 2 USB protocol and Linux porting notes
 
-The observations here apply to the OBSBOT Meet SE 2 with USB ID `3564:ff09`. The initial captures used USB descriptor `bcdDevice=0x0510`, and the gesture captures used `bcdDevice=0x0516`. The Linux checks used kernel 7.2.15. The USB device revision and the firmware version shown by OBSBOT Center are separate fields. Record both when comparing cameras. Related OBSBOT models can share an extension-unit GUID while using different commands or status layouts. [Bundled SDK analysis](SDK.md)
+The observations here apply to the OBSBOT Meet SE 2 with USB ID `3564:ff09`. The initial captures used USB descriptor `bcdDevice=0x0510`, and the gesture captures used `bcdDevice=0x0516`. The Linux checks used kernel 7.2.15. The USB device revision and the firmware version shown by OBSBOT Center are separate fields. Record both when comparing cameras. Related OBSBOT models can share an extension-unit GUID while using different commands or status layouts. [Historical SDK analysis](SDK.md)
+
+These are historical measurements. References to Qt, Creative FX, the SDK and the original GUI describe the test software at the time. The current GTK app uses V4L2 preview, the CLI shares its camera profiles, and the direct USB reader lives in the OBS plugin.
 
 ## USB interfaces and advertised modes
 
@@ -31,7 +33,7 @@ The GTK virtual output branch converts rotated frames to YUYV and writes to an e
 
 ## Verified 1080p at 100 fps
 
-The VideoStreaming probe reported a minimum frame interval of `100000` in UVC's 100 ns units, equivalent to 10 ms per frame. The firmware accepted that interval for format 1, frame 1 through the standard UVC probe and commit sequence. An independent Linux capture received 357 JPEG frames with verified 1920 × 1080 dimensions at 100.00 fps, with zero USB payload errors. The GUI subsequently rendered the mode, reopened a saved selection, and returned to standard V4L2 capture when switched back. [Linux implementation](../src/gui/MeetSe2Preview.cpp)
+The VideoStreaming probe reported a minimum frame interval of `100000` in UVC's 100 ns units, equivalent to 10 ms per frame. The firmware accepted that interval for format 1, frame 1 through the standard UVC probe and commit sequence. An independent Linux capture received 357 JPEG frames with verified 1920 × 1080 dimensions at 100.00 fps, with zero USB payload errors. The GUI subsequently rendered the mode, reopened a saved selection, and returned to standard V4L2 capture when switched back. [Linux implementation](../src/obs/MeetSe2Preview.cpp)
 
 | Order | UVC request | `bmRequestType` | `bRequest` | `wValue` | `wIndex` | `wLength` |
 |---|---|---|---|---|---|---|
@@ -53,7 +55,7 @@ The host uses the `GET_MIN` block for step 2 after checking its format, frame an
 
 Read bulk payloads from `0x82`. The first byte gives the UVC header length. The second byte uses bit 0 for frame ID, bit 1 for end of frame and bit 6 for payload error. Start a new JPEG on a frame-ID change, drop an erroneous or incomplete frame, and check the decoded resolution.
 
-The GUI claims only interface 1 via Linux usbfs after stopping the standard preview and checking for an active V4L2 stream. Release that interface when stopping. Sending a new probe while the bulk stream was active timed out in an early test. Linux then successfully resumed standard capture after interface release. A V4L2 brightness read also succeeded while the direct stream was active. The app can feed its existing preview effects and virtual camera pipeline, and the optional native OBS source uses the same USB reader. The initial V4L2 test exposed up to 60 fps at 1080p. See the [later V4L2 measurements](#gtk-preview-through-v4l2). [USB access and preview steps](../README.md#camera-preview)
+The GUI claims only interface 1 via Linux usbfs after stopping the standard preview and checking for an active V4L2 stream. Release that interface when stopping. Sending a new probe while the bulk stream was active timed out in an early test. Linux then successfully resumed standard capture after interface release. A V4L2 brightness read also succeeded while the direct stream was active. The app can feed its existing preview effects and virtual camera pipeline, and the optional native OBS source uses the same USB reader. The initial V4L2 test exposed up to 60 fps at 1080p. See the [later V4L2 measurements](#gtk-preview-through-v4l2). [USB access and preview steps](../README.md#direct-meet-se-2-source-for-obs-studio)
 
 ### Additional MJPEG frame intervals
 
@@ -109,7 +111,7 @@ The VideoControl interface exposes Extension Unit 2 with GUID `9a1e7291-6843-468
 | Selector | Observed traffic or queries | Status |
 |---|---|---|
 | `0x02` | Framed 60-byte writes, plus reads | Used for firmware version, manual sleep/wake and the 32-bit Auto Sleep getter and setter. |
-| `0x06` | 60-byte status reads and unframed 60-byte writes | Used for HDR, AI auto-framing, auto-sleep timing and microphone controls. The bundled SDK maps `12 01 value` to `cameraSetDisableSleepWithoutStreamU`. See the timing test below for observed firmware behavior. |
+| `0x06` | 60-byte status reads and unframed 60-byte writes | Used for HDR, AI auto-framing, auto-sleep timing and microphone controls. The previously inspected SDK maps `12 01 value` to `cameraSetDisableSleepWithoutStreamU`. See the timing test below for observed firmware behavior. |
 | `0x01`, `0x03`–`0x05`, `0x07` | Linux length and capability queries | No Meet SE 2 feature mapping verified. |
 
 The initial 100 framed writes on selector `0x02` had the following header. This table describes the header-only form.
@@ -132,7 +134,7 @@ OBSBOT Center read the firmware version during camera discovery using Extension 
 
 Poll `GET_CUR` with setup bytes `a1 81 00 02 00 02 3c 00`. The matching reply uses flag `0x29`, the same sequence and command bytes `0d 0a 08 04`. Its argument length is `8` at offsets 12–13, followed by the argument CRC at offsets 14–15. Calculate that CRC over offsets 12–23 with the CRC field zeroed. Offsets 16–19 hold the four version components in reverse order. The bytes `01 0a 03 01` read as `1.3.10.1`. The remaining four argument bytes were zero in the capture.
 
-The Linux CLI read `1.3.10.1` from the camera, matching OBSBOT Center. The GUI uses the same getter in its existing connection status, and the CLI reports the version at startup. USB `bcdDevice` is a separate field. [Linux implementation](../src/gui/V4l2Backend.cpp)
+The Linux CLI read `1.3.10.1` from the camera, matching OBSBOT Center. The GUI uses the same getter in its existing connection status, and the CLI reports the version at startup. USB `bcdDevice` is a separate field. [Linux implementation](../src/common/V4l2Backend.cpp)
 
 ### High-Resolution Mode
 
@@ -218,11 +220,11 @@ The protocol accepted and returned 15, 37, 45, 60, 61, 90, 150, 299, 300, 450, 5
 
 In a separate Linux test with preview left off, the user timed 15, 30, 45 and 60 seconds and saw the camera LED turn off within about two seconds of the selected interval. This tests idle countdown behavior separately from closing an active stream.
 
-The bundled SDK declares `cameraSetSuspendTimeU` with a 32-bit argument and documents a range of −65,535 to 65,535 seconds. Both bundled Linux SDK versions copy only the low 16 bits into the two-byte argument. On the Meet SE 2, selector 6 stored sample values from 1 to 32,767 exactly, as well as 0 and negative values down to −32,768. Increasing the argument length to four bytes kept only the low 16 bits, as independently verified through the getter below. [Bundled SDK declaration](../sdk/include/dev/dev.hpp)
+The previously inspected SDK declares `cameraSetSuspendTimeU` with a 32-bit argument and documents a range of −65,535 to 65,535 seconds. Both inspected Linux SDK versions copy only the low 16 bits into the two-byte argument. On the Meet SE 2, selector 6 stored sample values from 1 to 32,767 exactly, as well as 0 and negative values down to −32,768. Increasing the argument length to four bytes kept only the low 16 bits, as independently verified through the getter below.
 
 #### 32-bit Auto Sleep command
 
-The bundled SDK binaries also export `cameraSetAutoSleepTimeR(unsigned int)` and `cameraGetAutoSleepTimeR(unsigned int &)`. The Meet SE 2 accepted their framed commands through Extension Unit 2, selector 2, using the same 60-byte transfer as manual sleep/wake. The four bytes in the argument and reply preserve signed timer values on this firmware.
+The previously inspected SDK binaries also export `cameraSetAutoSleepTimeR(unsigned int)` and `cameraGetAutoSleepTimeR(unsigned int &)`. The Meet SE 2 accepted their framed commands through Extension Unit 2, selector 2, using the same 60-byte transfer as manual sleep/wake. The four bytes in the argument and reply preserve signed timer values on this firmware.
 
 | Operation | Header flag at byte 1 | Command bytes at offsets 8–11 | Argument or reply |
 |---|---|---|---|
@@ -255,7 +257,7 @@ While the camera streamed the sleep image on Linux, direct ALSA capture returned
 
 ### Verified HDR control
 
-For Extension Unit `0x02`, selector `0x06`, send `SET_CUR` with a 60-byte payload. Bytes 0–2 are `01 01 01` for On and `01 01 00` for Off. The first byte is the HDR opcode, the second is the one-byte argument length, and the third is the value. Zero-fill bytes 3–59. The raw USB request uses `bmRequestType=0x21`, `bRequest=0x01`, `wValue=0x0600`, `wIndex=0x0200`, and `wLength=60`. The Linux GUI sends it with `UVCIOC_CTRL_QUERY` through the V4L2 capture node. [Linux implementation](../src/gui/V4l2Backend.cpp)
+For Extension Unit `0x02`, selector `0x06`, send `SET_CUR` with a 60-byte payload. Bytes 0–2 are `01 01 01` for On and `01 01 00` for Off. The first byte is the HDR opcode, the second is the one-byte argument length, and the third is the value. Zero-fill bytes 3–59. The raw USB request uses `bmRequestType=0x21`, `bRequest=0x01`, `wValue=0x0600`, `wIndex=0x0200`, and `wLength=60`. The Linux GUI sends it with `UVCIOC_CTRL_QUERY` through the V4L2 capture node. [Linux implementation](../src/common/V4l2Backend.cpp)
 
 Read the same selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The verified status block starts with `0x27`. Byte offset `0x06` is `0x00` for Off or `0x01` for On. On the Meet SE 2, readback followed Off → On → Off during live 1080p/60 capture. The setting also remained On in the status block during a separate 100 fps stream test. This confirms the stored setting, and OBSBOT specifies HDR output only at 60 fps or below. The GUI preserves the setting and disables its HDR toggle during 100 fps preview. [Related-model command reference](https://github.com/Domatix/obsbot-control/blob/main/docs/PROTOCOL.md) · [OBSBOT HDR and frame-rate note](https://www.obsbot.com/news/meet-se-2-launch)
 
@@ -303,7 +305,7 @@ The Linux GUI's **Camera Auto Orientation** checkbox reads and changes this firm
 
 With the camera still in portrait on Linux, the GUI selected Group, Single Body and Upper Body, confirmed each selection from the device, and switched Single Body off and back on. The on/off and mode commands were the same as in landscape.
 
-Read the selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The 60-byte status block starts with `0x27`. The mode bytes in the table distinguish Off and the three selections. Status offset `0x11` can read `0x00` with framing configured or remain `0x01` after the mode bytes show Off. It can also alternate between `0x01` and `0x03` during framing. Use the mode bytes first when synchronizing the checkbox. Tested mode changes at 1080p60 left HDR enabled. [Linux implementation](../src/gui/V4l2Backend.cpp)
+Read the selector with `GET_CUR` (`bmRequestType=0xa1`, `bRequest=0x81`). The 60-byte status block starts with `0x27`. The mode bytes in the table distinguish Off and the three selections. Status offset `0x11` can read `0x00` with framing configured or remain `0x01` after the mode bytes show Off. It can also alternate between `0x01` and `0x03` during framing. Use the mode bytes first when synchronizing the checkbox. Tested mode changes at 1080p60 left HDR enabled. [Linux implementation](../src/common/V4l2Backend.cpp)
 
 The camera reported its existing On setting while switching to direct 1080p100 preview and continued reporting On after an Off write. On return to 1080p60, resending the current mode before changing it restored the toggle without a USB reset. The GUI disables the toggle during direct 100 fps capture, reapplies the current framing setting once a standard preview has settled, and allows another change after the camera has had time to apply it.
 
@@ -327,11 +329,11 @@ Hold an open palm beside the face with fingers spread to toggle AI Auto Framing.
 
 OBSBOT Center writes a 60-byte `SET_CUR` to Extension Unit `0x02`, selector `0x06` using setup bytes `21 01 00 06 00 02 3c 00`. The open-palm switch sent `20 05 00 02 01 c8 00` for Off and `20 05 01 02 01 c8 00` for On. The opcode is `0x20`, followed by argument length `0x05`. The five argument bytes contain auto-framing gesture enable, gesture framing mode, gesture zoom enable and the LE16 gesture zoom ratio in hundredths. The remaining 53 bytes are zero. This command writes the settings together, so read the other fields before changing one.
 
-The same selector's 60-byte `GET_CUR` response packs the gesture settings as LE16 at offsets `0x26`–`0x27`. Bit 0 enables the open-palm gesture, bits 1–2 select the gesture framing mode, bit 3 enables gesture zoom, and bits 4–15 hold its ratio in hundredths. Off read back as `8c 0c`, and On read back as `8d 0c`, both with mode 2, gesture zoom enabled and a ratio of 200. The 2.00× value corresponds to `c8 00` in the write. [Bundled SDK gesture status fields](../sdk/include/dev/dev.hpp)
+The same selector's 60-byte `GET_CUR` response packs the gesture settings as LE16 at offsets `0x26`–`0x27`. Bit 0 enables the open-palm gesture, bits 1–2 select the gesture framing mode, bit 3 enables gesture zoom, and bits 4–15 hold its ratio in hundredths. Off read back as `8c 0c`, and On read back as `8d 0c`, both with mode 2, gesture zoom enabled and a ratio of 200. The 2.00× value corresponds to `c8 00` in the write.
 
 In a separate Windows trace, two open-palm gestures changed the active framing mode bytes `0x18`, `0x1c`, `0x20` from `00 00 00` to `01 01 11` (Upper Body) and back. OBSBOT Center sent no framing writes during either gesture. The existing status readback can therefore synchronize the framing checkbox with gesture-driven changes.
 
-At 1080p60 on Linux, the **Enable Auto-Framing Gesture** checkbox switched the camera Off and back On. Both reads preserved gesture framing mode 2 and reported gesture zoom enabled at 2.00×. With the gesture enabled, two open-palm gestures switched both the camera and the separate **Enable Auto-Framing** checkbox On and back Off. [Linux implementation](../src/gui/V4l2Backend.cpp)
+At 1080p60 on Linux, the **Enable Auto-Framing Gesture** checkbox switched the camera Off and back On. Both reads preserved gesture framing mode 2 and reported gesture zoom enabled at 2.00×. With the gesture enabled, two open-palm gestures switched both the camera and the separate **Enable Auto-Framing** checkbox On and back Off. [Linux implementation](../src/common/V4l2Backend.cpp)
 
 The **Enable Zoom Gesture** checkbox and its zoom amount use the same command. Linux and Windows captures verified these independent changes with the open-palm gesture enabled and gesture framing mode 2. Payload bytes after each listed prefix are zero.
 
@@ -369,7 +371,7 @@ The following values came from `v4l2-ctl --list-ctrls-menus` on the Meet SE 2. Q
 | Absolute focus and continuous autofocus | `0x009a090a`, `0x009a090c` | Focus 0–100, step 1. Autofocus 0 or 1. |
 | Absolute zoom | `0x009a090d` | 0–12, step 1 |
 
-The driver marked manual focus, color balance and exposure time inactive when their automatic modes were enabled. [Existing V4L2 controls in the app](../src/gui/V4l2Backend.cpp)
+The driver marked manual focus, color balance and exposure time inactive when their automatic modes were enabled. [Existing V4L2 controls in the app](../src/common/V4l2Backend.cpp)
 
 For exposure and anti-flicker, the app enumerates the actual V4L2 menu entries with `VIDIOC_QUERYMENU`. The Meet SE 2 advertised Auto, Manual and Aperture Priority for exposure, and Disabled, 50 Hz and 60 Hz for anti-flicker. In a live 1080p60 test, switching to Manual made exposure time writable, and 2.5, 10.0 and 25.0 ms requests read back as 25, 100 and 250 in V4L2’s 100 µs units. Both anti-flicker frequencies read back in Auto and Manual. The app saves a manual shutter preference separately so auto-exposure readings cannot overwrite it. [Linux exposure controls](https://www.kernel.org/doc/html/v4.19/media/uapi/v4l/extended-controls.html)
 
@@ -476,7 +478,7 @@ A live 1080p60 GUI test selected each mode and received stereo PCM in all three.
 
 ### Disable Microphone
 
-OBSBOT Center sends a 60-byte `SET_CUR` to Extension Unit 2, selector 6, with setup bytes `21 01 00 06 00 02 3c 00`. The payload is opcode `0x1c`, argument length `0x01`, and the USB audio enable value, followed by 57 zeros. Bit 4 of status byte `0x22` in the selector's `GET_CUR` reply reports whether USB audio is enabled. The Radio Distance nibble is independent. [Bundled SDK status fields](../sdk/include/dev/dev.hpp)
+OBSBOT Center sends a 60-byte `SET_CUR` to Extension Unit 2, selector 6, with setup bytes `21 01 00 06 00 02 3c 00`. The payload is opcode `0x1c`, argument length `0x01`, and the USB audio enable value, followed by 57 zeros. Bit 4 of status byte `0x22` in the selector's `GET_CUR` reply reports whether USB audio is enabled. The Radio Distance nibble is independent.
 
 | Disable Microphone checkbox | Write prefix | Status byte `0x22` with Radio Distance at Far |
 |---|---|---|
@@ -546,7 +548,7 @@ In both update stages, interface 0 had class/subclass/protocol `06/01/01`. It ex
 | First update-mode enumeration | `Ugsys_Obsbot_pw209_OA_E_PW209_1.4.13.1_release.bin` | 13,505,024 |
 | Second update-mode enumeration | `Obsbot_pw209_OA_E_PW209_1.4.13.1_release.bin` | 64,656,112 |
 
-The vendor download `Obsbot_meetse2_OA_E_PW209_1.4.13.1_release.bin` matched the second MTP object byte for byte. The first MTP object was reconstructed offline from that same download and also matched byte for byte. It retains two unchanged camera modules from the full package. Module `0` is `config` (3,328 bytes), and module `11` is `UPDATERFS.ubi` (13,500,416 bytes). Its module table contains only those entries, in that order, with updated offsets and integrity fields. The bundled SDK's `PkgUg::generateUgsysFwPackage()` calls its package generation and verification routines.
+The vendor download `Obsbot_meetse2_OA_E_PW209_1.4.13.1_release.bin` matched the second MTP object byte for byte. The first MTP object was reconstructed offline from that same download and also matched byte for byte. It retains two unchanged camera modules from the full package. Module `0` is `config` (3,328 bytes), and module `11` is `UPDATERFS.ubi` (13,500,416 bytes). Its module table contains only those entries, in that order, with updated offsets and integrity fields. The previously inspected SDK's `PkgUg::generateUgsysFwPackage()` calls its package generation and verification routines.
 
 The outer package has magic `0xab20ec98` and a 512-byte header composed of a 256-byte package header and one 256-byte device record. Its camera module starts at offset 512 with magic `0x43414d41`, a 256-byte camera header and a 256-byte record for each module. Module offsets are relative to the camera module's start. All numeric fields in these headers are little endian.
 

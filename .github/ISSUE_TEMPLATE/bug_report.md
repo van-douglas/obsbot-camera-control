@@ -19,7 +19,7 @@ labels: bug
 
 **Linux distro and version:**
 
-**Qt version** (run `qmake --version` or `qmake6 --version`):
+**GTK and libadwaita versions** (run `pkg-config --modversion gtk4 libadwaita-1`):
 
 **How did you install?** (AUR / local-install.sh / manual build):
 

@@ -4,24 +4,14 @@ build-*/
 cmake-build-*/
 bin/
 
-# Qt generated files
-*_autogen/
-*.qrc.depends
-moc_*.cpp
-ui_*.h
-qrc_*.cpp
-
 # C++ compiled files
 *.o
 *.a
 *.dylib
 *.dll
 *.exe
-
-# Shared libraries (except SDK which we vendor)
 *.so
-!sdk/**/*.so
-!sdk/**/*.so.*
+*.so.*
 
 # IDE files
 .vscode/
@@ -49,10 +39,6 @@ Makefile
 *.swo
 .*.swp
 .*.swo
-
-# SDK binaries - now included for complete standalone build
-# sdk/lib/*.so*
-# sdk/lib/*.a
 
 # Logs
 *.log

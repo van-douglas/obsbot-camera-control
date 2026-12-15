@@ -4,7 +4,7 @@ about: Report how well your OBSBOT camera works (or doesn't)
 labels: compatibility
 ---
 
-**Camera model** (SDK-known devices listed below):
+**Camera model** (include the USB ID if available):
 - [ ] Tiny (original)
 - [ ] Tiny 4K
 - [ ] Tiny 2
@@ -14,6 +14,7 @@ labels: compatibility
 - [ ] Meet 4K
 - [ ] Meet 2
 - [ ] Meet SE
+- [ ] Meet SE 2
 - [ ] Me
 - [ ] Tail Air
 - [ ] Tail 2

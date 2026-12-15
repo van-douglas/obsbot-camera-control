@@ -1,6 +1,6 @@
 # ADR-001: Application Architecture and Design Patterns
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-002](002-camera-profiles.md)
 **Date:** 2025-10-15
 **Decision Makers:** Development Team
 

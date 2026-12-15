@@ -1,8 +1,10 @@
-# OBSBOT SDK Analysis
+# Historical OBSBOT SDK analysis
+
+The current tree includes no vendor library or headers. These notes preserve evidence for implementing direct UVC controls. Application usage and file paths below describe the former Qt and CLI builds.
 
 The OBSBOT SDK (`sdk/`) is a closed-source library distributed as precompiled binaries and C++ headers. This document records what we know about it from inspecting the public headers and the unstripped binary.
 
-## What's Distributed
+## Contents of the former SDK distribution
 
 - Three headers: `dev.hpp` (~4000 lines of declarations), `devs.hpp`, `comm.hpp`
 - Compiled shared library: `libdev.so` (24MB, x86_64, ELF, debug symbols included, not stripped)
@@ -61,7 +63,7 @@ The library is a unified control interface for the entire OBSBOT product line â€
 
 For controlling a USB webcam, the SDK's job reduces to: write structured commands to UVC Extension Unit selectors and read status back. Everything else is overhead from the multi-product design.
 
-### SDK usage in this application
+### Historical SDK usage before removal
 
 The GUI and CLI link against `libdev.so`. Comparing the built binaries' undefined dynamic symbols against the 571 distinct exported `Device` and `Devices` method signatures gives 37 references in `obsbot-gui` and 38 in `obsbot-cli`, with 38 distinct across both (about 6.7%). The CLI links the same camera controller as the GUI, so the count includes methods shared through that controller. These numbers measure linked references. Actual calls depend on the camera and the options used.
 

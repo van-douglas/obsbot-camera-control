@@ -26,7 +26,6 @@ fi
 INSTALL_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/obsbot-control"
 
 # Print colored message
 print_msg() {
@@ -44,14 +43,13 @@ show_usage() {
     echo -e ""
     echo -e "${YELLOW}What it does:${NC}"
     echo -e "  Removes OBSBOT Control files from your system:"
-    echo -e "  - ${BLUE}$INSTALL_DIR/obsbot-gui${NC}"
+    echo -e "  - ${BLUE}$INSTALL_DIR/obsbot-gtk${NC}"
     echo -e "  - ${BLUE}$INSTALL_DIR/obsbot-cli${NC}"
     echo -e "  - ${BLUE}$DESKTOP_DIR/obsbot-control.desktop${NC}"
     echo -e "  - ${BLUE}$ICON_DIR/obsbot-control.svg${NC}"
-    echo -e "  - ${BLUE}$CONFIG_DIR/settings.conf${NC}"
-    echo -e "  - ${BLUE}$CONFIG_DIR/${NC} (if empty after removing config file)"
     echo -e ""
     echo -e "${YELLOW}What it does NOT do:${NC}"
+    echo -e "  - Does not remove camera settings or presets"
     echo -e "  - Does not modify shell configuration files (.bashrc, .zshrc)"
     echo -e "  - Does not remove PATH statements"
     echo -e "  - Only removes files we explicitly installed"
@@ -95,7 +93,7 @@ do_uninstall() {
     local not_found=0
 
     # Remove GUI binary
-    if remove_file "$INSTALL_DIR/obsbot-gui" "GUI application"; then
+    if remove_file "$INSTALL_DIR/obsbot-gtk" "GUI application"; then
         removed=$((removed + 1))
     else
         not_found=$((not_found + 1))
@@ -120,28 +118,6 @@ do_uninstall() {
         removed=$((removed + 1))
     else
         not_found=$((not_found + 1))
-    fi
-
-    # Remove config file
-    if remove_file "$CONFIG_DIR/settings.conf" "Configuration file"; then
-        removed=$((removed + 1))
-    else
-        not_found=$((not_found + 1))
-    fi
-
-    # Try to remove config directory if it's empty
-    if [ -d "$CONFIG_DIR" ]; then
-        # Check if directory is empty (no files, no hidden files)
-        if [ -z "$(ls -A "$CONFIG_DIR" 2>/dev/null)" ]; then
-            rmdir "$CONFIG_DIR"
-            print_msg "$GREEN" "✓ Removed empty config directory"
-            removed=$((removed + 1))
-        else
-            echo ""
-            print_msg "$YELLOW" "⚠️  Config directory not empty - leaving it in place"
-            print_msg "$BLUE" "   Directory: $CONFIG_DIR"
-            print_msg "$BLUE" "   Contains unexpected files. Please review and remove manually if desired."
-        fi
     fi
 
     # Update desktop database if available
@@ -185,11 +161,10 @@ main() {
         local found=0
 
         files=(
-            "$INSTALL_DIR/obsbot-gui:GUI application"
+            "$INSTALL_DIR/obsbot-gtk:GUI application"
             "$INSTALL_DIR/obsbot-cli:CLI tool"
             "$DESKTOP_DIR/obsbot-control.desktop:Desktop launcher"
             "$ICON_DIR/obsbot-control.svg:Application icon"
-            "$CONFIG_DIR/settings.conf:Configuration file"
         )
 
         for entry in "${files[@]}"; do
@@ -207,18 +182,6 @@ main() {
 
         echo ""
         print_msg "$BLUE" "Files found: $found / $total"
-        # Check config directory status
-        echo ""
-        if [ -d "$CONFIG_DIR" ]; then
-            if [ -z "$(ls -A "$CONFIG_DIR" 2>/dev/null)" ]; then
-                print_msg "$BLUE" "Config directory will also be removed (empty)"
-            else
-                print_msg "$YELLOW" "Note: Config directory exists and is not empty"
-                print_msg "$BLUE" "  Directory will be left in place if it contains unexpected files"
-            fi
-        fi
-
-        echo ""
         print_msg "$YELLOW" "To actually uninstall, run:"
         print_msg "$GREEN" "  ./uninstall.sh --confirm"
         echo ""

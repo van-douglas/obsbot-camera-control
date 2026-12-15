@@ -52,7 +52,7 @@ show_usage() {
     echo -e "    - Creates build/ directory if it doesn't exist"
     echo -e "    - Runs CMake to configure the project"
     echo -e "    - Compiles both GUI and CLI applications"
-    echo -e "    - Binaries will be in bin/obsbot-gui and bin/obsbot-cli"
+    echo -e "    - Binaries will be in bin/obsbot-gtk and bin/obsbot-cli"
     echo -e ""
     echo -e "    ${YELLOW}Example:${NC} ./build.sh build --confirm"
     echo -e ""
@@ -172,270 +172,15 @@ offer_path_update() {
     fi
 }
 
-# Detect Linux distribution
-detect_distro() {
-    if [ -f /etc/os-release ]; then
-        . /etc/os-release
-        echo "$ID"
-    elif [ -f /etc/arch-release ]; then
-        echo "arch"
-    elif [ -f /etc/debian_version ]; then
-        echo "debian"
-    elif [ -f /etc/redhat-release ]; then
-        echo "rhel"
-    else
-        echo "unknown"
-    fi
-}
-
-# Get package install command for detected distro
-get_install_cmd() {
-    local package=$1
-    local distro=$(detect_distro)
-
-    case "$distro" in
-        arch|manjaro|endeavouros)
-            case "$package" in
-                cmake) echo "sudo pacman -S cmake" ;;
-                build-essential) echo "sudo pacman -S base-devel" ;;
-                pkg-config) echo "sudo pacman -S pkgconf" ;;
-                qt6-base-dev) echo "sudo pacman -S qt6-base" ;;
-                qt6-multimedia-dev) echo "sudo pacman -S qt6-multimedia" ;;
-                lsof) echo "sudo pacman -S lsof" ;;
-                *) echo "sudo pacman -S $package" ;;
-            esac
-            ;;
-        debian|ubuntu|mint|pop)
-            case "$package" in
-                *) echo "sudo apt install $package" ;;
-            esac
-            ;;
-        rhel|fedora|centos|rocky|almalinux)
-            case "$package" in
-                build-essential) echo "sudo dnf groupinstall 'Development Tools'" ;;
-                qt6-base-dev) echo "sudo dnf install qt6-qtbase-devel" ;;
-                qt6-multimedia-dev) echo "sudo dnf install qt6-qtmultimedia-devel" ;;
-                pkg-config) echo "sudo dnf install pkgconfig" ;;
-                *) echo "sudo dnf install $package" ;;
-            esac
-            ;;
-        *)
-            # Unknown distro - show all options
-            case "$package" in
-                cmake)
-                    echo "Arch: sudo pacman -S cmake | Debian/Ubuntu: sudo apt install cmake | Fedora: sudo dnf install cmake"
-                    ;;
-                build-essential)
-                    echo "Arch: sudo pacman -S base-devel | Debian/Ubuntu: sudo apt install build-essential | Fedora: sudo dnf groupinstall 'Development Tools'"
-                    ;;
-                pkg-config)
-                    echo "Arch: sudo pacman -S pkgconf | Debian/Ubuntu: sudo apt install pkg-config | Fedora: sudo dnf install pkgconfig"
-                    ;;
-                qt6-base-dev)
-                    echo "Arch: sudo pacman -S qt6-base | Debian/Ubuntu: sudo apt install qt6-base-dev | Fedora: sudo dnf install qt6-qtbase-devel"
-                    ;;
-                qt6-multimedia-dev)
-                    echo "Arch: sudo pacman -S qt6-multimedia | Debian/Ubuntu: sudo apt install qt6-multimedia-dev | Fedora: sudo dnf install qt6-qtmultimedia-devel"
-                    ;;
-                lsof)
-                    echo "Arch: sudo pacman -S lsof | Debian/Ubuntu: sudo apt install lsof | Fedora: sudo dnf install lsof"
-                    ;;
-                *)
-                    echo "Package: $package"
-                    ;;
-            esac
-            ;;
-    esac
-}
-
-# Check for build dependencies
 check_dependencies() {
-    local distro=$(detect_distro)
-    local distro_name=""
-
-    case "$distro" in
-        arch|manjaro|endeavouros) distro_name="Arch Linux" ;;
-        debian) distro_name="Debian" ;;
-        ubuntu) distro_name="Ubuntu" ;;
-        fedora) distro_name="Fedora" ;;
-        rhel|centos|rocky|almalinux) distro_name="Red Hat/CentOS" ;;
-        *) distro_name="Unknown" ;;
-    esac
-
-    print_msg "$BLUE" "🔍 Checking build dependencies..."
-    if [ "$distro_name" != "Unknown" ]; then
-        print_msg "$BLUE" "Detected: $distro_name"
-    fi
-    echo ""
-
-    local all_ok=true
-
-    # Check for cmake
-    if command -v cmake &> /dev/null; then
-        local cmake_version=$(cmake --version | head -1 | awk '{print $3}')
-        print_msg "$GREEN" "  ✓ CMake ($cmake_version)"
-    else
-        print_msg "$RED" "  ✗ CMake - NOT FOUND"
-        print_msg "$YELLOW" "    Install: $(get_install_cmd cmake)"
-        all_ok=false
-    fi
-
-    # Check for make
-    if command -v make &> /dev/null; then
-        print_msg "$GREEN" "  ✓ Make"
-    else
-        print_msg "$RED" "  ✗ Make - NOT FOUND"
-        print_msg "$YELLOW" "    Install: $(get_install_cmd build-essential)"
-        all_ok=false
-    fi
-
-    # Check for C++ compiler
-    if command -v g++ &> /dev/null; then
-        local gxx_version=$(g++ --version | head -1 | awk '{print $3}')
-        print_msg "$GREEN" "  ✓ C++ Compiler (g++ $gxx_version)"
-    elif command -v clang++ &> /dev/null; then
-        local clang_version=$(clang++ --version | head -1 | awk '{print $3}')
-        print_msg "$GREEN" "  ✓ C++ Compiler (clang++ $clang_version)"
-    else
-        print_msg "$RED" "  ✗ C++ Compiler - NOT FOUND"
-        print_msg "$YELLOW" "    Install: $(get_install_cmd build-essential)"
-        all_ok=false
-    fi
-
-    # Check for pkg-config
-    if command -v pkg-config &> /dev/null; then
-        print_msg "$GREEN" "  ✓ pkg-config"
-    else
-        print_msg "$RED" "  ✗ pkg-config - NOT FOUND"
-        print_msg "$YELLOW" "    Install: $(get_install_cmd pkg-config)"
-        all_ok=false
-    fi
-
-    # Helper: check via CMake find-package
-    have_cmake_package() {
-        cmake --find-package -DNAME="$1" -DQUIET=1 -DCOMPILER_ID=GNU -DLANGUAGE=CXX -DMODE=EXIST >/dev/null 2>&1
-    }
-
-    # Helper: check presence of CMake config directory for a Qt6 module
-    have_qt_cmake_dir() {
-        local module="$1"
-        local roots=(
-            /usr/lib/cmake
-            /usr/lib64/cmake
-            /usr/local/lib/cmake
-            /usr/local/lib64/cmake
-        )
-        # Add arch-specific paths via glob (with nullglob to handle no matches)
-        local old_nullglob=$(shopt -p nullglob 2>/dev/null || true)
-        shopt -s nullglob
-        roots+=(/usr/lib/*/cmake /usr/local/lib/*/cmake)
-        eval "$old_nullglob" 2>/dev/null || shopt -u nullglob
-
-        for d in "${roots[@]}"; do
-            if [ -d "$d/$module" ]; then
-                return 0
-            fi
-        done
-        return 1
-    }
-
-    # Helper: check if Qt6 is available via qtpaths6
-    have_qtpaths6() {
-        command -v qtpaths6 >/dev/null 2>&1 || command -v qtpaths-qt6 >/dev/null 2>&1
-    }
-
-    # Helper: get Qt6 version from qtpaths
-    get_qt6_version() {
-        if command -v qtpaths6 >/dev/null 2>&1; then
-            qtpaths6 --qt-version 2>/dev/null
-        elif command -v qtpaths-qt6 >/dev/null 2>&1; then
-            qtpaths-qt6 --qt-version 2>/dev/null
+    local tool
+    for tool in cmake make pkg-config; do
+        if ! command -v "$tool" >/dev/null; then
+            print_msg "$RED" "Missing $tool. See docs/BUILD.md."
+            return 1
         fi
-    }
-
-    # Helper: generic component check with pkg-config, CMake, or qtpaths fallback
-    check_qt_component() {
-        local label="$1"      # Display label
-        local pc_name="$2"    # pkg-config name
-        local cmake_name="$3" # CMake package name
-
-        # Try pkg-config first (most reliable when available)
-        if pkg-config --exists "$pc_name" 2>/dev/null; then
-            local ver=$(pkg-config --modversion "$pc_name" 2>/dev/null || true)
-            if [ -n "$ver" ]; then
-                print_msg "$GREEN" "  ✓ $label ($ver)"
-            else
-                print_msg "$GREEN" "  ✓ $label"
-            fi
-            return 0
-        fi
-
-        # Try CMake config detection
-        if have_cmake_package "$cmake_name" || have_qt_cmake_dir "$cmake_name"; then
-            local ver=$(get_qt6_version)
-            if [ -n "$ver" ]; then
-                print_msg "$GREEN" "  ✓ $label ($ver via CMake)"
-            else
-                print_msg "$GREEN" "  ✓ $label (via CMake)"
-            fi
-            return 0
-        fi
-
-        # Try qtpaths6 as last resort (confirms Qt6 exists even if module detection fails)
-        if have_qtpaths6; then
-            local ver=$(get_qt6_version)
-            if [ -n "$ver" ]; then
-                print_msg "$GREEN" "  ✓ $label ($ver via qtpaths)"
-            else
-                print_msg "$GREEN" "  ✓ $label (via qtpaths)"
-            fi
-            return 0
-        fi
-
-        return 1
-    }
-
-    # Qt6 Widgets (implies Core)
-    if ! check_qt_component "Qt6 Widgets" "Qt6Widgets" "Qt6Widgets"; then
-        print_msg "$RED" "  ✗ Qt6 Widgets - NOT FOUND"
-        print_msg "$YELLOW" "    Install: $(get_install_cmd qt6-base-dev)"
-        all_ok=false
-    fi
-
-    # Qt6 Multimedia
-    if ! check_qt_component "Qt6 Multimedia" "Qt6Multimedia" "Qt6Multimedia"; then
-        print_msg "$RED" "  ✗ Qt6 Multimedia - NOT FOUND"
-        print_msg "$YELLOW" "    Install: $(get_install_cmd qt6-multimedia-dev)"
-        all_ok=false
-    fi
-
-    # Qt6 OpenGLWidgets (required by CMakeLists.txt)
-    if ! check_qt_component "Qt6 OpenGLWidgets" "Qt6OpenGLWidgets" "Qt6OpenGLWidgets"; then
-        print_msg "$RED" "  ✗ Qt6 OpenGLWidgets - NOT FOUND"
-        print_msg "$YELLOW" "    Install: $(get_install_cmd qt6-base-dev)"
-        all_ok=false
-    fi
-
-    # Check for optional but recommended tools
-    echo ""
-    print_msg "$BLUE" "Optional dependencies:"
-
-    if command -v lsof &> /dev/null; then
-        print_msg "$GREEN" "  ✓ lsof (for camera usage detection)"
-    else
-        print_msg "$YELLOW" "  ⚠ lsof - NOT FOUND (optional, but recommended)"
-        print_msg "$BLUE" "    Install: $(get_install_cmd lsof)"
-    fi
-
-    echo ""
-    if [ "$all_ok" = true ]; then
-        print_msg "$GREEN" "✓ All required dependencies are installed!"
-        return 0
-    else
-        print_msg "$RED" "✗ Some required dependencies are missing."
-        print_msg "$YELLOW" "\nPlease install the missing packages and try again."
-        return 1
-    fi
+    done
+    pkg-config --print-errors --exists glib-2.0 yaml-0.1 gtk4 'libadwaita-1 >= 1.5' gstreamer-video-1.0
 }
 
 # Build the project
@@ -472,16 +217,16 @@ do_build() {
     fi
 
     print_msg "$BLUE" "Running CMake..."
-    cmake ..
+    cmake .. -DOBSBOT_BUILD_GTK_GUI=ON -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PWD/../bin"
 
     print_msg "$BLUE" "Compiling with $(nproc) cores..."
-    make -j$(nproc)
+    cmake --build . --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 
     cd ..
 
     print_msg "$GREEN" "✓ Build complete!"
     print_msg "$NC" "\nBinaries are in:"
-    print_msg "$BLUE" "  - $BIN_DIR/obsbot-gui (GUI application)"
+    print_msg "$BLUE" "  - $BIN_DIR/obsbot-gtk (GUI application)"
     print_msg "$BLUE" "  - $BIN_DIR/obsbot-cli (CLI tool)"
 }
 
@@ -501,10 +246,9 @@ do_install() {
 
     # Copy GUI binary (always installed)
     print_msg "$BLUE" "Installing GUI application..."
-    cp "$BIN_DIR/obsbot-gui" "$INSTALL_DIR/"
-    chmod +x "$INSTALL_DIR/obsbot-gui"
+    install -m755 "$BIN_DIR/obsbot-gtk" "$INSTALL_DIR/"
 
-    local installed_apps="  - obsbot-gui"
+    local installed_apps="  - obsbot-gtk"
 
     # Ask about CLI installation
     echo ""
@@ -513,8 +257,7 @@ do_install() {
 
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         print_msg "$BLUE" "Installing CLI tool..."
-        cp "$BIN_DIR/obsbot-cli" "$INSTALL_DIR/"
-        chmod +x "$INSTALL_DIR/obsbot-cli"
+        install -m755 "$BIN_DIR/obsbot-cli" "$INSTALL_DIR/"
         installed_apps="$installed_apps\n  - obsbot-cli"
     else
         print_msg "$YELLOW" "Skipping CLI installation."
@@ -527,7 +270,7 @@ do_install() {
     mkdir -p "$ICON_DIR"
 
     # Create desktop file with full path to executable
-    sed "s|Exec=obsbot-gui|Exec=$INSTALL_DIR/obsbot-gui|g" \
+    sed "s|Exec=obsbot-gtk|Exec=$INSTALL_DIR/obsbot-gtk|g" \
         "obsbot-control.desktop" > "$DESKTOP_DIR/obsbot-control.desktop"
     chmod +x "$DESKTOP_DIR/obsbot-control.desktop"
 
@@ -549,11 +292,10 @@ do_install() {
     else
         print_msg "$GREEN" "\n✓ $INSTALL_DIR is already in your PATH"
         print_msg "$NC" "You can run the applications from anywhere:"
-        print_msg "$BLUE" "  obsbot-gui"
+        print_msg "$BLUE" "  obsbot-gtk"
     fi
 
     print_msg "$BLUE" "\n==> Virtual camera support is available but not enabled"
-    print_msg "$BLUE" "==> To enable: sudo systemctl enable --now obsbot-virtual-camera.service"
     print_msg "$BLUE" "==> Or load manually: sudo modprobe v4l2loopback video_nr=42 card_label=\"OBSBOT Virtual Camera\" exclusive_caps=1"
 }
 

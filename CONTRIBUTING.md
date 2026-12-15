@@ -6,38 +6,9 @@
 ./build.sh build --confirm
 ```
 
-Binary ends up in `./bin/obsbot-gui`. Run it directly to test.
+Run `./bin/obsbot-gtk` and `./bin/obsbot-cli --list` to test. For a clean rebuild, run `./build.sh clean --confirm` first.
 
-For a clean rebuild:
-```bash
-./build.sh clean --confirm
-./build.sh build --confirm
-```
-
-### Experimental GNOME application
-
-The [optional GTK application](README.md#experimental-gnome-app) starts
-the Meet SE 2 preview at 1080p30 when available.
-Stop the preview to release the stream for another application.
-
-Install the usual build dependencies below plus GTK 4, libadwaita 1.5 or
-later, libyaml (yaml-0.1), and GStreamer video development files. The preview uses the GStreamer
-plugins `v4l2src`, `jpegdec`, `videoflip`, `videoconvert`, and `gtk4paintablesink`.
-
-```bash
-cmake -S . -B build-gtk -DOBSBOT_BUILD_GTK_GUI=ON
-cmake --build build-gtk --target obsbot-gtk
-./bin/obsbot-gtk
-```
-
-See [Adding a GTK camera profile](docs/GTK-CAMERA-PROFILES.md) for the
-feature registration API, page visibility and YAML schema.
-
-## Dependencies
-
-**Build**: cmake, make, gcc/g++, qt6-base, qt6-multimedia, pkg-config
-
-On Arch: `pacman -S cmake qt6-base qt6-multimedia`
+See [Build instructions](docs/BUILD.md) and [Adding a camera profile](docs/GTK-CAMERA-PROFILES.md).
 
 ## Making Changes
 
@@ -49,8 +20,8 @@ On Arch: `pacman -S cmake qt6-base qt6-multimedia`
 ### Code Style
 
 - Follow what's already there — this isn't the project for style debates
-- Use `blockSignals()` when setting widget values programmatically (avoids feedback loops)
-- Don't add custom widget styling — respect the user's Qt/KDE theme
+- Guard programmatic widget updates against signal feedback
+- Use standard GTK and libadwaita widgets and respect the desktop theme
 
 ### What to Include in Your PR
 
@@ -58,28 +29,11 @@ On Arch: `pacman -S cmake qt6-base qt6-multimedia`
 - Which camera model you tested with
 - If it's a UI change, a screenshot helps
 
-## Project Structure
+## Project structure
 
-```
-src/
-├── gui/           # Qt GUI — most changes happen here
-│   ├── MainWindow.cpp/h
-│   ├── TrackingControlWidget.cpp/h    # Auto-framing + PTZ
-│   ├── PTZControlWidget.cpp/h         # Preset management
-│   ├── CameraSettingsWidget.cpp/h     # Image settings
-│   └── CameraPreviewWidget.cpp/h      # Live preview
-├── gtk/           # Experimental GTK 4 and libadwaita GUI
-├── cli/           # CLI tool
-└── common/        # Shared code (config, camera controller)
-```
+- `src/common/` contains discovery, camera profiles, V4L2 and UVC transport, and YAML settings.
+- `src/gtk/` contains the window, generated controls, preview and image upload.
+- `src/cli/` contains the command line interface.
+- `src/obs/` contains the optional OBS Studio source and direct USB reader.
 
-## Camera-Specific Notes
-
-- `CameraController::isTiny2Family()` determines which advanced features are shown
-- Meet 2 gets simpler tracking UI (on/off only)
-- Tiny 2 family gets full AI mode selector
-- If your change only applies to certain camera models, say so in the PR
-
-## SDK
-
-The OBSBOT SDK is a closed-source library — we get headers and a compiled `.so`, no source. If something doesn't work at the SDK level, we work around it. Check `sdk/include/dev/dev.hpp` for the API surface.
+Keep device-specific commands in the shared backend or profile. Verify identifiers and status layouts before enabling writes. Document model-specific observations separately, including firmware version and which operations have been tested on hardware.

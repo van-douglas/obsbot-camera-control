@@ -28,7 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake \
-            qt6-base-dev qt6-multimedia-dev libqt6opengl6-dev libgl-dev
+            pkg-config libgtk-4-dev libadwaita-1-dev libyaml-dev libgstreamer-plugins-base1.0-dev
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -38,8 +38,12 @@ jobs:
 
       - name: Check that the binaries resolve their libraries
         run: |
-          for bin in bin/obsbot-gui bin/obsbot-cli; do
+          for bin in bin/obsbot-gtk bin/obsbot-cli; do
             test -x "$bin" || { echo "::error::$bin was not built"; exit 1; }
+            if readelf -d "$bin" | grep -E 'libdev[.]so|libQt[56]|/sdk/lib'; then
+              echo "::error::$bin contains a retired runtime dependency"
+              exit 1
+            fi
             if ldd "$bin" | grep 'not found'; then
               echo "::error::$bin has unresolved libraries"
               exit 1
@@ -56,7 +60,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed cmake qt6-base qt6-multimedia git
+        run: pacman -Syu --noconfirm --needed cmake gtk4 libadwaita libyaml gst-plugins-base-libs git
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,8 +74,12 @@ jobs:
 
       - name: Check that the binaries resolve their libraries
         run: |
-          for bin in bin/obsbot-gui bin/obsbot-cli; do
+          for bin in bin/obsbot-gtk bin/obsbot-cli; do
             test -x "$bin" || { echo "::error::$bin was not built"; exit 1; }
+            if readelf -d "$bin" | grep -E 'libdev[.]so|libQt[56]|/sdk/lib'; then
+              echo "::error::$bin contains a retired runtime dependency"
+              exit 1
+            fi
             if ldd "$bin" | grep 'not found'; then
               echo "::error::$bin has unresolved libraries"
               exit 1
