@@ -141,9 +141,20 @@ endif()
 option(OBSBOT_BUILD_GTK_GUI "Build the experimental GNOME camera controls" OFF)
 if(OBSBOT_BUILD_GTK_GUI)
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(GTK_GUI REQUIRED IMPORTED_TARGET gtk4 libadwaita-1>=1.4 gstreamer-1.0)
+    pkg_check_modules(GTK_GUI REQUIRED IMPORTED_TARGET gtk4 libadwaita-1>=1.5 gstreamer-video-1.0 yaml-0.1)
     add_executable(obsbot-gtk
         src/gtk/main.cpp
+        src/gtk/CameraWindow.cpp
+        src/gtk/CameraWindow.h
+        src/gtk/CameraProfile.cpp
+        src/gtk/CameraProfile.h
+        src/gtk/MeetSe2Profile.cpp
+        src/gtk/Settings.cpp
+        src/gtk/Settings.h
+        src/gtk/SleepBackground.cpp
+        src/gtk/SleepBackground.h
+        src/gtk/CameraControls.cpp
+        src/gtk/CameraControls.h
         src/gtk/CameraPreview.cpp
         src/gtk/CameraPreview.h
         src/gui/V4l2Backend.cpp

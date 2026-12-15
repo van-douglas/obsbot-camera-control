@@ -1,19 +1,159 @@
 #include "CameraPreview.h"
+#include <gst/video/video.h>
+#include <fcntl.h>
+#include <algorithm>
+#include <filesystem>
+#include <cstring>
+#include <cstdio>
+#include <linux/videodev2.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+std::string CameraPreview::Format::label() const
+{
+    return std::to_string(height) + "p · " + std::to_string(fps) + " fps";
+}
+
+std::vector<CameraPreview::Format> CameraPreview::formats(const std::string &device)
+{
+    std::vector<Format> result;
+    const int fd = open(device.c_str(), O_RDWR | O_NONBLOCK);
+    if (fd < 0)
+        return result;
+    v4l2_frmsizeenum size{};
+    size.pixel_format = V4L2_PIX_FMT_MJPEG;
+    for (; ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &size) == 0; ++size.index) {
+        if (size.type != V4L2_FRMSIZE_TYPE_DISCRETE)
+            continue;
+        v4l2_frmivalenum interval{};
+        interval.pixel_format = size.pixel_format;
+        interval.width = size.discrete.width;
+        interval.height = size.discrete.height;
+        for (; ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &interval) == 0; ++interval.index) {
+            const auto rate = interval.discrete;
+            if (interval.type != V4L2_FRMIVAL_TYPE_DISCRETE || !rate.numerator || rate.denominator % rate.numerator)
+                continue;
+            const unsigned fps = rate.denominator / rate.numerator;
+            if (fps)
+                result.push_back({interval.width, interval.height, fps});
+        }
+    }
+    close(fd);
+    return result;
+}
+
+void CameraPreview::setRotation(int degrees)
+{
+    if (!m_pipeline)
+        return;
+    g_autoptr(GstElement) flip = gst_bin_get_by_name(GST_BIN(m_pipeline), "rotation");
+    const auto direction = degrees > 0 ? GST_VIDEO_ORIENTATION_90R :
+                           degrees < 0 ? GST_VIDEO_ORIENTATION_90L : GST_VIDEO_ORIENTATION_IDENTITY;
+    g_object_set(flip, "video-direction", direction, nullptr);
+}
+
+bool CameraPreview::snapshot(const char *path) const
+{
+    if (!m_pipeline)
+        return false;
+    g_autoptr(GstElement) sink = gst_bin_get_by_name(GST_BIN(m_pipeline), "preview");
+    g_autoptr(GstSample) sample = nullptr;
+    g_object_get(sink, "last-sample", &sample, nullptr);
+    GstVideoInfo info{};
+    GstVideoFrame frame{};
+    if (!sample || !gst_video_info_from_caps(&info, gst_sample_get_caps(sample)) ||
+        !gst_video_frame_map(&frame, &info, gst_sample_get_buffer(sample), GST_MAP_READ))
+        return false;
+    const auto stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
+    g_autoptr(GBytes) pixels = g_bytes_new(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0), stride * info.height);
+    gst_video_frame_unmap(&frame);
+    g_autoptr(GdkTexture) texture = gdk_memory_texture_new(info.width, info.height, GDK_MEMORY_B8G8R8A8, pixels, stride);
+    return gdk_texture_save_to_png(texture, path);
+}
 
 CameraPreview::~CameraPreview()
 {
     stop();
 }
 
-void CameraPreview::start(const std::string &device, GtkPicture *picture)
+namespace {
+
+bool loopbackOutput(int fd)
+{
+    v4l2_capability cap{};
+    return ioctl(fd, VIDIOC_QUERYCAP, &cap) == 0 && (cap.device_caps & V4L2_CAP_VIDEO_OUTPUT) &&
+           std::strcmp(reinterpret_cast<char *>(cap.driver), "v4l2 loopback") == 0;
+}
+
+bool configureOutput(int fd, CameraPreview::Format format)
+{
+    if (fd < 0 || !loopbackOutput(fd))
+        return false;
+    v4l2_format output{};
+    output.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
+    auto &pix = output.fmt.pix;
+    pix.width = format.width;
+    pix.height = format.height;
+    pix.pixelformat = V4L2_PIX_FMT_YUYV;
+    pix.field = V4L2_FIELD_NONE;
+    pix.bytesperline = format.width * 2;
+    pix.sizeimage = pix.bytesperline * format.height;
+    if (ioctl(fd, VIDIOC_S_FMT, &output) < 0 || pix.width != format.width || pix.height != format.height ||
+        pix.pixelformat != V4L2_PIX_FMT_YUYV || pix.bytesperline != format.width * 2)
+        return false;
+    v4l2_streamparm params{};
+    params.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
+    params.parm.output.timeperframe = {1, format.fps};
+    return ioctl(fd, VIDIOC_S_PARM, &params) == 0;
+}
+
+} // namespace
+
+std::vector<int> CameraPreview::outputs()
+{
+    std::vector<int> result;
+    std::error_code error;
+    std::filesystem::directory_iterator devices("/sys/devices/virtual/video4linux", error);
+    for (; !error && devices != std::filesystem::directory_iterator{}; devices.increment(error)) {
+        const auto node = devices->path().filename().string();
+        int index;
+        if (std::sscanf(node.c_str(), "video%d", &index) != 1)
+            continue;
+        const int fd = open(("/dev/" + node).c_str(), O_RDWR | O_NONBLOCK);
+        if (fd < 0)
+            continue;
+        if (loopbackOutput(fd))
+            result.push_back(index);
+        close(fd);
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+void CameraPreview::start(const std::string &device, GtkPicture *picture, Format format, int output)
 {
     stop();
     g_autoptr(GError) error = nullptr;
+    g_autofree char *branch = nullptr;
+    if (output >= 0) {
+        const auto path = "/dev/video" + std::to_string(output);
+        m_outputFd = open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (!configureOutput(m_outputFd, format)) {
+            onError("The selected virtual webcam is unavailable.");
+            return;
+        }
+        branch = g_strdup_printf(
+            "tee name=frames frames. ! queue leaky=downstream max-size-buffers=2 ! "
+            "videoconvertscale add-borders=true ! video/x-raw,format=YUY2,width=%u,height=%u,pixel-aspect-ratio=1/1 ! "
+            "fdsink fd=%d sync=false frames. ! queue leaky=downstream max-size-buffers=2 ! ",
+            format.width, format.height, m_outputFd);
+    }
     // Use packed pixels to avoid a GTK Vulkan crash with multi-plane YUV on NVIDIA.
-    m_pipeline = gst_parse_launch(
-        "v4l2src name=camera ! image/jpeg,width=1920,height=1080,framerate=30/1 ! "
-        "jpegdec ! videoconvert ! video/x-raw,format=BGRA ! "
-        "gtk4paintablesink name=preview sync=false", &error);
+    g_autofree char *description = g_strdup_printf(
+        "v4l2src name=camera ! image/jpeg,width=%u,height=%u,framerate=%u/1 ! "
+        "jpegdec ! videoflip name=rotation ! %svideoconvert ! video/x-raw,format=BGRA ! "
+        "gtk4paintablesink name=preview sync=false", format.width, format.height, format.fps, branch ? branch : "");
+    m_pipeline = gst_parse_launch(description, &error);
     if (error || !m_pipeline) {
         onError(error ? error->message : "Could not create the video pipeline.");
         return;
@@ -42,6 +182,10 @@ void CameraPreview::stop()
     if (m_pipeline) {
         gst_element_set_state(m_pipeline, GST_STATE_NULL);
         gst_clear_object(&m_pipeline);
+    }
+    if (m_outputFd >= 0) {
+        close(m_outputFd);
+        m_outputFd = -1;
     }
 }
 

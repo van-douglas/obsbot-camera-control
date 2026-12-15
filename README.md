@@ -136,6 +136,29 @@ The build script automatically:
 
 📖 **[Detailed Build Instructions →](docs/BUILD.md)** - Dependencies, manual build, troubleshooting
 
+## Experimental GNOME app
+
+[Build the optional GTK 4 target](CONTRIBUTING.md#experimental-gnome-application) and run `./bin/obsbot-gtk` with a Meet SE 2 connected. The app reads the camera directly and leaves the Qt settings file alone.
+
+Use the sidebar button in the header to show or hide the controls.
+
+- **Framing** controls auto framing, gestures, mirror, zoom, pan and tilt.
+- **Image** covers focus, exposure, HDR, anti-flicker, white balance and picture adjustments.
+- **Audio** controls microphone availability, noise reduction, distance and automatic gain.
+- **Device** shows firmware and controls the status light, orientation, high-resolution mode, sleep background and timer. Changing high-resolution mode or microphone availability prompts for a camera restart.
+
+The preview menu lists whole-number MJPEG frame rates reported by V4L2. Use the rotation lock to hold the current preview orientation. The snapshot button saves a PNG in the OBSBOT folder under Pictures. Stop preview to release the stream while keeping the controls available.
+
+### Settings and presets
+
+The GTK app saves changes in `~/.config/OBSBot-Control/settings.yaml`. Open **Presets** and use the save icon beside a slot to store or replace the current framing and active image controls. Click a saved slot to recall it. The three slots are stored in `~/.config/OBSBot-Control/presets.yaml`. [Camera profiles and file format](docs/GTK-CAMERA-PROFILES.md)
+
+In **Device → Sleep**, choose **Upload Sleep Background** and select a JPEG or PNG. Uploading replaces the camera's single custom image and selects it for the next sleep transition.
+
+When a writable v4l2loopback device is available at connection, choose **Share via /dev/video…** below the preview. The virtual webcam receives YUYV at the selected resolution and frame rate, with portrait content fitted inside the frame. Stop preview or choose **Virtual Webcam Off** to stop sharing. Sharing starts off each time the camera connects.
+
+The Qt app still provides Creative FX and direct USB modes missing from V4L2.
+
 ## Usage
 
 ### First Run

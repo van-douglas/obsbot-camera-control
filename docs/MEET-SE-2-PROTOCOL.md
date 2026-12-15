@@ -11,7 +11,7 @@ The observations here apply to the OBSBOT Meet SE 2 with USB ID `3564:ff09`. The
 | 2 | USB AudioControl | Control transfers on endpoint zero |
 | 3, alternate setting 1 | USB microphone stream | `0x85` isochronous IN, 200-byte maximum packet |
 
-The USB configuration descriptor and Linux V4L2 enumeration showed the following maximum advertised rates. Format and frame indexes come from the descriptors, independent of their display order.
+The initial USB configuration descriptor and Linux V4L2 enumeration showed the following maximum advertised rates. Format and frame indexes come from the descriptors, independent of their display order.
 
 | Format index | Frame index | Format and resolution | Advertised maximum |
 |---|---|---|---|
@@ -20,6 +20,14 @@ The USB configuration descriptor and Linux V4L2 enumeration showed the following
 | 1 | 3 | MJPEG 2560 × 1440 | 30 fps |
 | 2 | 1 | YUYV 640 × 360 | 30 fps |
 | 2 | 2 | YUYV 640 × 480 | 30 fps |
+
+### GTK preview through V4L2
+
+A later Linux test with USB revision `0x0510`, kernel `7.2.15-arch1-1` and High-Resolution Mode off exposed 1080p100 and 720p150 directly on the physical V4L2 node. Check the current device with `v4l2-ctl --list-formats-ext` before assuming a direct USB stream is necessary.
+
+The GTK preview used `v4l2src` → MJPEG decode → rotation → BGRA conversion → `gtk4paintablesink`. Over short 2.1-second samples the sink counted approximately 100 fps at 1080p and 150 fps at 720p, plus 60 fps at 1080p and 30 fps at 1440p. These counts measure decoded buffers reaching the sink. Display refresh and frame uniqueness were unmeasured. This test did not isolate why the advertised rates changed.
+
+The GTK virtual output branch converts rotated frames to YUYV and writes to an existing v4l2loopback output configured with VIDIOC_S_FMT and VIDIOC_S_PARM. A separate v4l2-ctl reader on /dev/video42 received 75 frames at 1080p30 (29.99 fps) and 300 frames at 1080p100 (99.99–100.05 fps). The reader continued streaming after reporting that VIDIOC_CREATE_BUFS was unsupported.
 
 ## Verified 1080p at 100 fps
 
@@ -45,7 +53,7 @@ The host uses the `GET_MIN` block for step 2 after checking its format, frame an
 
 Read bulk payloads from `0x82`. The first byte gives the UVC header length. The second byte uses bit 0 for frame ID, bit 1 for end of frame and bit 6 for payload error. Start a new JPEG on a frame-ID change, drop an erroneous or incomplete frame, and check the decoded resolution.
 
-The GUI claims only interface 1 via Linux usbfs after stopping the standard preview and checking for an active V4L2 stream. Release that interface when stopping. Sending a new probe while the bulk stream was active timed out in an early test. Linux then successfully resumed standard capture after interface release. A V4L2 brightness read also succeeded while the direct stream was active. The app can feed its existing preview effects and virtual camera pipeline, and the optional native OBS source uses the same USB reader. The tested physical V4L2 device still exposes at most 60 fps at 1080p. [USB access and preview steps](../README.md#camera-preview)
+The GUI claims only interface 1 via Linux usbfs after stopping the standard preview and checking for an active V4L2 stream. Release that interface when stopping. Sending a new probe while the bulk stream was active timed out in an early test. Linux then successfully resumed standard capture after interface release. A V4L2 brightness read also succeeded while the direct stream was active. The app can feed its existing preview effects and virtual camera pipeline, and the optional native OBS source uses the same USB reader. The initial V4L2 test exposed up to 60 fps at 1080p. See the [later V4L2 measurements](#gtk-preview-through-v4l2). [USB access and preview steps](../README.md#camera-preview)
 
 ### Additional MJPEG frame intervals
 
@@ -511,7 +519,7 @@ This inventory compares the controls seen in OBSBOT Center for Windows with the 
 | Auto Orientation | **Camera Auto Orientation** in the GUI controls the camera's upside-down correction separately from the preview's rotation lock. | The raw portrait stream needs host rotation in both settings. |
 | Built-in microphone configuration | The Linux app exposes Noise Reduction, Auto Gain, Radio Distance and Disable Microphone. The fixed-speaker test confirmed a level change for each distance setting. | Measure pickup at known physical distances with a calibrated source. |
 | High-Resolution Mode | The GUI confirms the restart and reads the setting after reconnecting. Off makes the direct USB high-frame-rate modes available in the preview. | Available on supported Meet SE 2 firmware from `1.4.13.1`. [Firmware release notes](https://www.obsbot.com/download/obsbot-meet-se/) |
-| 1080p/100 in OBS and other webcam clients | The optional native OBS source measured about 99.6 fps. The [virtual webcam receiver](#linux-virtual-camera-receiver-measurements) measured about 96–98 fps at 1080p. Standard V4L2 enumeration still lists 60 fps for the physical node. | Verified on Arch Linux through the direct OBS source and a live v4l2loopback device. |
+| 1080p/100 in OBS and other webcam clients | The optional native OBS source measured about 99.6 fps. The [virtual webcam receiver](#linux-virtual-camera-receiver-measurements) measured about 96–98 fps at 1080p. The [later GTK test](#gtk-preview-through-v4l2) also measured 1080p100 through V4L2. | Verified on Arch Linux through the direct OBS source and a live v4l2loopback device. |
 
 The GUI rotation, rotation lock and Creative FX horizontal mirror were checked against a synthetic four-color image.
 
