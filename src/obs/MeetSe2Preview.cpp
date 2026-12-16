@@ -21,11 +21,8 @@ namespace {
 
 constexpr unsigned kStreamInterface = 1;
 constexpr unsigned kStreamEndpoint = 0x82;
-constexpr unsigned kProbe = 0x0100;
-constexpr unsigned kCommit = 0x0200;
-constexpr unsigned kGetCur = 0x81;
-constexpr unsigned kGetMin = 0x82;
-constexpr unsigned kSetCur = 0x01;
+using ObsbotUvc::Request;
+enum class StreamSelector : quint16 { Probe = 0x0100, Commit = 0x0200 };
 constexpr quint32 kInterval100Fps = 100000; // UVC intervals are in 100 ns units.
 constexpr int kMaxFrameBytes = 4 * 1024 * 1024;
 constexpr int kFrameTimeoutMs = 6000;
@@ -54,12 +51,12 @@ bool is100Fps(const StreamControl &control)
            qFromLittleEndian<quint32>(control.data() + 4) == kInterval100Fps;
 }
 
-bool streamControl(int fd, quint8 request, quint16 selector, StreamControl &control)
+bool streamControl(int fd, Request request, StreamSelector selector, StreamControl &control)
 {
     usbdevfs_ctrltransfer transfer{};
-    transfer.bRequestType = request == kSetCur ? 0x21 : 0xa1;
-    transfer.bRequest = request;
-    transfer.wValue = selector;
+    transfer.bRequestType = request == Request::SetCurrent ? 0x21 : 0xa1;
+    transfer.bRequest = static_cast<quint8>(request);
+    transfer.wValue = static_cast<quint16>(selector);
     transfer.wIndex = kStreamInterface;
     transfer.wLength = static_cast<quint16>(control.size());
     transfer.timeout = 1000;
@@ -188,7 +185,7 @@ QString MeetSe2Preview::capture()
     StreamControl candidate{};
     QElapsedTimer probeTimer;
     probeTimer.start();
-    while (!streamControl(fd, kGetMin, kProbe, candidate) || !is100Fps(candidate)) {
+    while (!streamControl(fd, Request::GetMinimum, StreamSelector::Probe, candidate) || !is100Fps(candidate)) {
         if (isInterruptionRequested())
             return {};
         if (probeTimer.hasExpired(2500))
@@ -201,15 +198,15 @@ QString MeetSe2Preview::capture()
     const quint32 interval = 10000000u / m_mode.fps;
     qToLittleEndian(interval, candidate.data() + 4);
     StreamControl negotiated{};
-    if (!streamControl(fd, kSetCur, kProbe, candidate) ||
-        !streamControl(fd, kGetCur, kProbe, negotiated) || negotiated[2] != 1 ||
+    if (!streamControl(fd, Request::SetCurrent, StreamSelector::Probe, candidate) ||
+        !streamControl(fd, Request::GetCurrent, StreamSelector::Probe, negotiated) || negotiated[2] != 1 ||
         negotiated[3] != m_mode.frameIndex || qFromLittleEndian<quint32>(negotiated.data() + 4) != interval)
         return tr("The camera could not negotiate %1.").arg(m_mode.id());
     if (isInterruptionRequested())
         return {};
     const auto payloadSize = qFromLittleEndian<quint32>(negotiated.data() + 22);
     if (payloadSize < 2 || payloadSize > 1024 * 1024 ||
-        !streamControl(fd, kSetCur, kCommit, negotiated))
+        !streamControl(fd, Request::SetCurrent, StreamSelector::Commit, negotiated))
         return tr("The camera could not start the high-speed USB stream.");
 
     QByteArray payload(payloadSize, Qt::Uninitialized);

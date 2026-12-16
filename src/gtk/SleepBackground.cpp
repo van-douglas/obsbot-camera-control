@@ -2,6 +2,8 @@
 #include <adwaita.h>
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <utility>
 
 namespace {
 
@@ -147,7 +149,11 @@ void uploadBackground(GtkWindow *parent, Upload send, std::function<void(bool)> 
     g_list_store_append(filters, filter);
     gtk_file_dialog_set_filters(dialog, G_LIST_MODEL(filters));
     // The task keeps the parent and transfer alive through selection, cancellation and upload.
+    auto job = std::make_unique<Transfer>();
+    job->parent = parent;
+    job->send = std::move(send);
+    job->finished = std::move(finished);
     auto *task = g_task_new(parent, nullptr, finishUpload, nullptr);
-    g_task_set_task_data(task, new Transfer{parent, std::move(send), std::move(finished)}, deleteTransfer);
+    g_task_set_task_data(task, job.release(), deleteTransfer);
     gtk_file_dialog_open(dialog, parent, nullptr, selected, task);
 }

@@ -8,6 +8,7 @@
 #include <vector>
 #include <linux/videodev2.h>
 #include "MeetSe2FramingMode.h"
+#include "ObsbotUvc.h"
 
 class V4l2Backend
 {
@@ -38,7 +39,8 @@ public:
 
     int getControl(uint32_t id);
     std::optional<int> getControlValue(uint32_t id);
-    bool setControl(uint32_t id, int value);
+    struct ControlId { uint32_t id; };
+    bool setControl(ControlId control, int value);
     ControlRange queryRange(uint32_t id);
     std::vector<int> queryMenuValues(uint32_t id);
 
@@ -159,7 +161,7 @@ public:
     int setMeetSe2StatusLightLevel(int level) const;
     int setMeetSe2Sleeping(bool sleeping) const;
     int setMeetSe2SleepBackground(int index) const;
-    int uploadMeetSe2SleepBackground(const uint8_t *jpeg, size_t size) const;
+    int uploadMeetSe2SleepBackground(const std::string &expectedAddress, const uint8_t *jpeg, size_t size) const;
     int setMeetSe2AutoSleepSeconds(int seconds, bool wideTimer) const;
     int setMeetSe2MicrophoneDuringSleep(bool enabled) const;
 
@@ -170,7 +172,7 @@ private:
     enum class CaptureDeviceType { AnyObsbot, MeetSe2, OtherObsbot };
     static std::string findCaptureDevice(CaptureDeviceType type, const std::string &meetSe2Port = {});
     std::optional<bool> getMeetSe2FramedFlag(uint16_t commandId, uint16_t dataLength) const;
-    int setMeetSe2ByteControl(uint8_t opcode, uint8_t value) const;
+    int setMeetSe2ByteControl(ObsbotUvc::Opcode opcode, uint8_t value) const;
     bool queryWhiteBalanceChannels(unsigned long request, WhiteBalanceChannels &channels) const;
 };
 

@@ -72,29 +72,29 @@ bool CameraProfile::apply(const Values &settings, bool preset, Values &applied)
     return ok;
 }
 
-void CameraProfile::number(const char *key, const char *title, uint32_t control, int divisor,
+void CameraProfile::number(const char *key, const char *title, ControlId control, int divisor,
                            std::function<bool()> enabled)
 {
-    const auto range = camera.queryRange(control);
+    const auto range = camera.queryRange(control.id);
     if (!range.writable || range.min >= range.max)
         return;
-    auto &field = add(key, title, Kind::Number, [this, control] { return camera.getControlValue(control); },
+    auto &field = add(key, title, Kind::Number, [this, control] { return camera.getControlValue(control.id); },
                       [this, control](int value) { return camera.setControl(control, value); });
     field.min = range.min;
     field.max = range.max;
     field.step = range.step;
-    if (control == V4L2_CID_ZOOM_ABSOLUTE)
+    if (control.id == V4L2_CID_ZOOM_ABSOLUTE)
         field.pageSteps = 1;
     if (divisor == 3600 && (range.min % divisor || range.step % divisor)) {
-        field.title = std::string(control == V4L2_CID_PAN_ABSOLUTE ? "Pan" : "Tilt") + " (arcsec)";
+        field.title = std::string(control.id == V4L2_CID_PAN_ABSOLUTE ? "Pan" : "Tilt") + " (arcsec)";
         divisor = 1;
     }
     field.divisor = divisor;
     field.enabled = enabled;
-    field.live = control == V4L2_CID_ZOOM_ABSOLUTE;
-    if ((control == V4L2_CID_RED_BALANCE || control == V4L2_CID_BLUE_BALANCE) &&
+    field.live = control.id == V4L2_CID_ZOOM_ABSOLUTE;
+    if ((control.id == V4L2_CID_RED_BALANCE || control.id == V4L2_CID_BLUE_BALANCE) &&
         camera.getWhiteBalanceChannels()) {
-        const bool red = control == V4L2_CID_RED_BALANCE;
+        const bool red = control.id == V4L2_CID_RED_BALANCE;
         field.read = [this, red]() -> std::optional<int> {
             const auto channels = camera.getWhiteBalanceChannels();
             if (!channels)
@@ -114,9 +114,9 @@ void CameraProfile::number(const char *key, const char *title, uint32_t control,
 void CameraProfile::standardFraming(std::function<bool()> manual)
 {
     group("Framing", "Manual Framing");
-    number("zoom", "Zoom", V4L2_CID_ZOOM_ABSOLUTE, 1, manual);
-    number("pan", "Pan (°)", V4L2_CID_PAN_ABSOLUTE, 3600, manual);
-    number("tilt", "Tilt (°)", V4L2_CID_TILT_ABSOLUTE, 3600, manual);
+    number("zoom", "Zoom", ControlId{V4L2_CID_ZOOM_ABSOLUTE}, 1, manual);
+    number("pan", "Pan (°)", ControlId{V4L2_CID_PAN_ABSOLUTE}, 3600, manual);
+    number("tilt", "Tilt (°)", ControlId{V4L2_CID_TILT_ABSOLUTE}, 3600, manual);
 }
 
 void CameraProfile::standardImage()
@@ -126,7 +126,7 @@ void CameraProfile::standardImage()
             return;
         auto &feature = add(key, title, menu.empty() ? Kind::Switch : Kind::Choice,
                             [this, id] { return camera.getControlValue(id); },
-                            [this, id](int value) { return camera.setControl(id, value); });
+                            [this, id](int value) { return camera.setControl(ControlId{id}, value); });
         if (!menu.empty()) {
             for (int item : camera.queryMenuValues(id))
                 if (item >= 0 && size_t(item) < menu.size())
@@ -137,20 +137,20 @@ void CameraProfile::standardImage()
     };
     group("Image", "Focus");
     control("autofocus", "Autofocus", V4L2_CID_FOCUS_AUTO);
-    number("focus", "Focus", V4L2_CID_FOCUS_ABSOLUTE, 1, [this] { return !camera.getAutoFocus(); });
+    number("focus", "Focus", ControlId{V4L2_CID_FOCUS_ABSOLUTE}, 1, [this] { return !camera.getAutoFocus(); });
     group("Image", "Exposure");
     control("exposure", "Mode", V4L2_CID_EXPOSURE_AUTO, {"Auto", "Manual", "Shutter Priority", "Aperture Priority"});
-    number("shutter", "Shutter (ms)", V4L2_CID_EXPOSURE_ABSOLUTE, 10, [this] {
+    number("shutter", "Shutter (ms)", ControlId{V4L2_CID_EXPOSURE_ABSOLUTE}, 10, [this] {
         const auto mode = camera.getControlValue(V4L2_CID_EXPOSURE_AUTO);
         return !mode || *mode == V4L2_EXPOSURE_MANUAL || *mode == V4L2_EXPOSURE_SHUTTER_PRIORITY;
     });
     control("image_auto_gain", "Automatic Gain", V4L2_CID_AUTOGAIN);
-    number("gain", "Gain", V4L2_CID_GAIN, 1, [this] {
+    number("gain", "Gain", ControlId{V4L2_CID_GAIN}, 1, [this] {
         if (auto automatic = camera.getControlValue(V4L2_CID_AUTOGAIN))
             return *automatic == 0;
         return camera.getControlValue(V4L2_CID_EXPOSURE_AUTO).value_or(V4L2_EXPOSURE_MANUAL) == V4L2_EXPOSURE_MANUAL;
     });
-    number("backlight", "Backlight", V4L2_CID_BACKLIGHT_COMPENSATION, 1, [this] {
+    number("backlight", "Backlight", ControlId{V4L2_CID_BACKLIGHT_COMPENSATION}, 1, [this] {
         const auto mode = camera.getControlValue(V4L2_CID_EXPOSURE_AUTO);
         return !mode || *mode == V4L2_EXPOSURE_AUTO || *mode == V4L2_EXPOSURE_APERTURE_PRIORITY;
     });
@@ -158,14 +158,14 @@ void CameraProfile::standardImage()
     group("Image", "White Balance");
     control("auto_white_balance", "Automatic", V4L2_CID_AUTO_WHITE_BALANCE);
     auto manual = [this] { return !camera.getWhiteBalanceAuto(); };
-    number("temperature", "Temperature (K)", V4L2_CID_WHITE_BALANCE_TEMPERATURE, 1, manual);
-    number("red", "Red", V4L2_CID_RED_BALANCE, 1, manual);
-    number("blue", "Blue", V4L2_CID_BLUE_BALANCE, 1, manual);
+    number("temperature", "Temperature (K)", ControlId{V4L2_CID_WHITE_BALANCE_TEMPERATURE}, 1, manual);
+    number("red", "Red", ControlId{V4L2_CID_RED_BALANCE}, 1, manual);
+    number("blue", "Blue", ControlId{V4L2_CID_BLUE_BALANCE}, 1, manual);
     group("Image", "Picture");
-    number("brightness", "Brightness", V4L2_CID_BRIGHTNESS);
-    number("contrast", "Contrast", V4L2_CID_CONTRAST);
-    number("saturation", "Saturation", V4L2_CID_SATURATION);
-    number("sharpness", "Sharpness", V4L2_CID_SHARPNESS);
-    number("gamma", "Gamma", V4L2_CID_GAMMA);
-    number("hue", "Hue", V4L2_CID_HUE);
+    number("brightness", "Brightness", ControlId{V4L2_CID_BRIGHTNESS});
+    number("contrast", "Contrast", ControlId{V4L2_CID_CONTRAST});
+    number("saturation", "Saturation", ControlId{V4L2_CID_SATURATION});
+    number("sharpness", "Sharpness", ControlId{V4L2_CID_SHARPNESS});
+    number("gamma", "Gamma", ControlId{V4L2_CID_GAMMA});
+    number("hue", "Hue", ControlId{V4L2_CID_HUE});
 }

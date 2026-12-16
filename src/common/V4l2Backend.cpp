@@ -1,5 +1,4 @@
 #include "V4l2Backend.h"
-#include "ObsbotUvc.h"
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
@@ -20,8 +19,7 @@ namespace {
 
 using ObsbotUvc::Payload;
 constexpr uint32_t unavailableFlags = V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_READ_ONLY;
-constexpr uint8_t kMeetSe2CameraControl = 0x02;
-constexpr uint8_t kMeetSe2DeviceInfo = 0x0d;
+enum class Recipient : uint8_t { CameraControl = 0x02, DeviceInfo = 0x0d };
 constexpr uint16_t kMeetSe2GetFirmwareVersion = 0x0408;
 constexpr uint16_t kMeetSe2SetFaceFocus = 0x3602;
 constexpr uint16_t kMeetSe2GetHighResolutionMode = 0xdcc2;
@@ -77,10 +75,10 @@ struct MeetSe2FrameArgument {
 };
 
 // Selector 2 has one reply mailbox. Hold the same lock for writes and request/reply pairs.
-int sendMeetSe2Frame(int fd, uint8_t recipient, uint16_t commandId, uint16_t sequence,
+int sendMeetSe2Frame(int fd, Recipient recipient, uint16_t commandId, uint16_t sequence,
                      std::optional<MeetSe2FrameArgument> argument)
 {
-    Payload frame{0xaa, 0x01, 0, 0, 12, 0, 0, 0, 0x0a, recipient};
+    Payload frame{0xaa, 0x01, 0, 0, 12, 0, 0, 0, 0x0a, static_cast<uint8_t>(recipient)};
     if (argument)
         frame[1] = argument->flags;
     writeLe16(frame, 2, sequence);
@@ -92,10 +90,10 @@ int sendMeetSe2Frame(int fd, uint8_t recipient, uint16_t commandId, uint16_t seq
             frame[16 + index] = (argument->value >> (8 * index)) & 0xffu;
         writeLe16(frame, 14, crc16Usb(frame.data() + 12, 4 + argument->length));
     }
-    return ObsbotUvc::query(fd, UVC_SET_CUR, frame, 2) ? 0 : -errno;
+    return ObsbotUvc::query(fd, ObsbotUvc::Request::SetCurrent, frame, 2) ? 0 : -errno;
 }
 
-std::optional<uint32_t> readMeetSe2FrameValue(int fd, uint8_t recipient, uint16_t commandId, uint16_t dataLength)
+std::optional<uint32_t> readMeetSe2FrameValue(int fd, Recipient recipient, uint16_t commandId, uint16_t dataLength)
 {
     const uint16_t sequence = meetSe2FrameSequence++;
     if (sendMeetSe2Frame(fd, recipient, commandId, sequence, std::nullopt) != 0)
@@ -104,10 +102,10 @@ std::optional<uint32_t> readMeetSe2FrameValue(int fd, uint8_t recipient, uint16_
     for (int attempt = 0; attempt < 6; ++attempt) {
         std::this_thread::sleep_for(std::chrono::milliseconds(8));
         Payload reply{};
-        if (!ObsbotUvc::query(fd, UVC_GET_CUR, reply, 2))
+        if (!ObsbotUvc::query(fd, ObsbotUvc::Request::GetCurrent, reply, 2))
             return std::nullopt;
         if (reply[0] != 0xaa || reply[1] != 0x29 || readLe16(reply, 2) != sequence ||
-            readLe16(reply, 4) != 12 || reply[8] != recipient || reply[9] != 0x0a ||
+            readLe16(reply, 4) != 12 || reply[8] != static_cast<uint8_t>(recipient) || reply[9] != 0x0a ||
             readLe16(reply, 10) != commandId || readLe16(reply, 12) != dataLength)
             continue;
 
@@ -127,7 +125,7 @@ std::optional<uint32_t> readMeetSe2FrameValue(int fd, uint8_t recipient, uint16_
 
 std::optional<int> readMeetSe2WideAutoSleepSeconds(int fd)
 {
-    const auto seconds = readMeetSe2FrameValue(fd, kMeetSe2CameraControl, kMeetSe2GetAutoSleep, 4);
+    const auto seconds = readMeetSe2FrameValue(fd, Recipient::CameraControl, kMeetSe2GetAutoSleep, 4);
     if (!seconds)
         return std::nullopt;
     return *seconds <= INT32_MAX ? static_cast<int>(*seconds) : static_cast<int>(int64_t(*seconds) - 0x100000000LL);
@@ -350,7 +348,7 @@ std::optional<uint32_t> V4l2Backend::getMeetSe2FirmwareVersion() const
     if (fd < 0)
         return {};
     const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
-    const auto version = readMeetSe2FrameValue(fd, kMeetSe2DeviceInfo, kMeetSe2GetFirmwareVersion, 8);
+    const auto version = readMeetSe2FrameValue(fd, Recipient::DeviceInfo, kMeetSe2GetFirmwareVersion, 8);
     ::close(fd);
     return version == 0 ? std::nullopt : version;
 }
@@ -364,7 +362,7 @@ std::optional<bool> V4l2Backend::getMeetSe2FramedFlag(uint16_t commandId, uint16
         return std::nullopt;
 
     const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
-    const auto value = readMeetSe2FrameValue(fd, kMeetSe2CameraControl, commandId, dataLength);
+    const auto value = readMeetSe2FrameValue(fd, Recipient::CameraControl, commandId, dataLength);
     ::close(fd);
     if (!value || *value > 1)
         return std::nullopt;
@@ -409,7 +407,7 @@ int V4l2Backend::setMeetSe2HDR(bool enabled) const
         result = -EIO;
     } else if (*current != enabled) {
         Payload command{0x01, 0x01, static_cast<unsigned char>(enabled)};
-        if (!ObsbotUvc::query(fd, UVC_SET_CUR, command))
+        if (!ObsbotUvc::query(fd, ObsbotUvc::Request::SetCurrent, command))
             result = -errno;
         else if (readMeetSe2Controls(fd).hdr != enabled)
             result = -EIO;
@@ -429,7 +427,7 @@ int V4l2Backend::setMeetSe2FaceFocus(bool enabled) const
     int result;
     {
         const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
-        result = sendMeetSe2Frame(fd, kMeetSe2CameraControl, kMeetSe2SetFaceFocus,
+        result = sendMeetSe2Frame(fd, Recipient::CameraControl, kMeetSe2SetFaceFocus,
                                  meetSe2FrameSequence++, MeetSe2FrameArgument{uint32_t(enabled)});
     }
     if (result == 0) {
@@ -448,7 +446,7 @@ int V4l2Backend::setMeetSe2FaceFocus(bool enabled) const
 
 int V4l2Backend::setMeetSe2Mirror(bool mirrored) const
 {
-    const int result = setMeetSe2ByteControl(ObsbotUvc::Mirror, static_cast<uint8_t>(mirrored));
+    const int result = setMeetSe2ByteControl(ObsbotUvc::Opcode::Mirror, static_cast<uint8_t>(mirrored));
     if (result != 0)
         return result;
 
@@ -477,7 +475,7 @@ int V4l2Backend::setMeetSe2AutoFraming(std::optional<MeetSe2FramingMode> mode) c
             case MeetSe2FramingMode::UpperBody: command = {0x0d, 0x02, 0x01, 0x01}; break;
         }
     }
-    const int result = ObsbotUvc::query(fd, UVC_SET_CUR, command) ? 0 : -errno;
+    const int result = ObsbotUvc::query(fd, ObsbotUvc::Request::SetCurrent, command) ? 0 : -errno;
     ::close(fd);
     return result;
 }
@@ -512,7 +510,7 @@ int V4l2Backend::updateMeetSe2Gestures(const MeetSe2GestureChange &change, MeetS
                 static_cast<uint8_t>(requested.zoomRatio & 0xffu),
                 static_cast<uint8_t>(requested.zoomRatio >> 8u)
             };
-            if (!ObsbotUvc::query(fd, UVC_SET_CUR, command))
+            if (!ObsbotUvc::query(fd, ObsbotUvc::Request::SetCurrent, command))
                 result = -errno;
         }
     }
@@ -525,12 +523,12 @@ int V4l2Backend::setMeetSe2NoiseReduction(MeetSe2NoiseReduction level) const
     const auto value = static_cast<uint8_t>(level);
     if (value > static_cast<uint8_t>(MeetSe2NoiseReduction::Strong))
         return -EINVAL;
-    return setMeetSe2ByteControl(0x0a, value);
+    return setMeetSe2ByteControl(ObsbotUvc::Opcode::NoiseReduction, value);
 }
 
 int V4l2Backend::setMeetSe2AudioAutoGain(bool enabled) const
 {
-    return setMeetSe2ByteControl(ObsbotUvc::AudioAutoGain, static_cast<uint8_t>(enabled));
+    return setMeetSe2ByteControl(ObsbotUvc::Opcode::AudioAutoGain, static_cast<uint8_t>(enabled));
 }
 
 int V4l2Backend::setMeetSe2RadioDistance(MeetSe2RadioDistance distance) const
@@ -538,19 +536,19 @@ int V4l2Backend::setMeetSe2RadioDistance(MeetSe2RadioDistance distance) const
     const auto value = static_cast<uint8_t>(distance);
     if (value > static_cast<uint8_t>(MeetSe2RadioDistance::Far))
         return -EINVAL;
-    return setMeetSe2ByteControl(0x1b, value);
+    return setMeetSe2ByteControl(ObsbotUvc::Opcode::RadioDistance, value);
 }
 
 int V4l2Backend::setMeetSe2MicrophoneEnabled(bool enabled) const
 {
-    return setMeetSe2ByteControl(0x1c, static_cast<uint8_t>(enabled));
+    return setMeetSe2ByteControl(ObsbotUvc::Opcode::Microphone, static_cast<uint8_t>(enabled));
 }
 
 int V4l2Backend::setMeetSe2StatusLightLevel(int level) const
 {
     if (level < 0 || level > 3)
         return -EINVAL;
-    const int result = setMeetSe2ByteControl(0x1a, static_cast<uint8_t>(level));
+    const int result = setMeetSe2ByteControl(ObsbotUvc::Opcode::StatusLight, static_cast<uint8_t>(level));
     if (result != 0)
         return result;
 
@@ -571,7 +569,7 @@ int V4l2Backend::setMeetSe2HighResolutionMode(bool enabled) const
         return -errno;
 
     const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
-    const int result = sendMeetSe2Frame(fd, kMeetSe2CameraControl, kMeetSe2SetHighResolutionMode,
+    const int result = sendMeetSe2Frame(fd, Recipient::CameraControl, kMeetSe2SetHighResolutionMode,
                                         meetSe2FrameSequence++, MeetSe2FrameArgument{uint32_t(enabled), 1});
     ::close(fd);
     return result;
@@ -586,12 +584,12 @@ int V4l2Backend::setMeetSe2AutoOrientation(bool enabled) const
         return -errno;
 
     const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
-    int result = sendMeetSe2Frame(fd, kMeetSe2CameraControl, kMeetSe2SetAutoOrientation,
+    int result = sendMeetSe2Frame(fd, Recipient::CameraControl, kMeetSe2SetAutoOrientation,
                                  meetSe2FrameSequence++, MeetSe2FrameArgument{uint32_t(enabled), 4, 0x21});
     if (result == 0) {
         // The setter's reply is variable. Give the camera time to apply the change and read it back.
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        result = readMeetSe2FrameValue(fd, kMeetSe2CameraControl, kMeetSe2GetAutoOrientation, 4) == uint32_t(enabled)
+        result = readMeetSe2FrameValue(fd, Recipient::CameraControl, kMeetSe2GetAutoOrientation, 4) == uint32_t(enabled)
             ? 0 : -EIO;
     }
     ::close(fd);
@@ -607,7 +605,7 @@ int V4l2Backend::setMeetSe2Sleeping(bool sleeping) const
         return -errno;
 
     const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
-    const int result = sendMeetSe2Frame(fd, kMeetSe2CameraControl, kMeetSe2SetSleeping,
+    const int result = sendMeetSe2Frame(fd, Recipient::CameraControl, kMeetSe2SetSleeping,
                                         meetSe2FrameSequence++, MeetSe2FrameArgument{uint32_t(sleeping)});
     ::close(fd);
     return result;
@@ -632,7 +630,7 @@ int V4l2Backend::setMeetSe2SleepBackground(int index) const
 
     Payload command{0x0e, 0x02, 0x00, static_cast<uint8_t>(index)};
     int result = -EIO;
-    if (ObsbotUvc::query(fd, UVC_SET_CUR, command)) {
+    if (ObsbotUvc::query(fd, ObsbotUvc::Request::SetCurrent, command)) {
         for (int attempt = 0; attempt < 5; ++attempt) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             if (readMeetSe2Controls(fd).sleepBackgroundIndex == index) {
@@ -647,21 +645,27 @@ int V4l2Backend::setMeetSe2SleepBackground(int index) const
     return result;
 }
 
-int V4l2Backend::uploadMeetSe2SleepBackground(const uint8_t *jpeg, size_t size) const
+int V4l2Backend::uploadMeetSe2SleepBackground(const std::string &expectedAddress,
+                                             const uint8_t *jpeg, size_t size) const
 {
     if (!jpeg || size < 4 || size > UINT32_MAX || jpeg[0] != 0xff || jpeg[1] != 0xd8 ||
         jpeg[size - 2] != 0xff || jpeg[size - 1] != 0xd9)
         return -EINVAL;
-    if (meetSe2UsbAddress(m_devicePath).empty())
+    if (expectedAddress.empty())
         return -ENODEV;
 
+    const std::lock_guard<std::mutex> lock(meetSe2SleepBackgroundMutex);
     const int fd = openDevice();
     if (fd < 0)
         return -errno;
+    // The device node may have been reused while the user selected an image.
+    if (meetSe2UsbAddress(m_devicePath) != expectedAddress) {
+        ::close(fd);
+        return -ENODEV;
+    }
 
-    const std::lock_guard<std::mutex> lock(meetSe2SleepBackgroundMutex);
     const auto send = [fd](Payload &payload) {
-        return ObsbotUvc::query(fd, UVC_SET_CUR, payload, kMeetSe2SleepBackgroundUploadSelector);
+        return ObsbotUvc::query(fd, ObsbotUvc::Request::SetCurrent, payload, kMeetSe2SleepBackgroundUploadSelector);
     };
     const auto transfer = [&]() -> int {
         // The fixed slot is separate from the two built-in images.
@@ -691,7 +695,7 @@ int V4l2Backend::uploadMeetSe2SleepBackground(const uint8_t *jpeg, size_t size) 
         for (int attempt = 0; attempt < 100; ++attempt) {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             Payload reply{};
-            if (!ObsbotUvc::query(fd, UVC_GET_CUR, reply, kMeetSe2SleepBackgroundUploadSelector))
+            if (!ObsbotUvc::query(fd, ObsbotUvc::Request::GetCurrent, reply, kMeetSe2SleepBackgroundUploadSelector))
                 return -errno;
             if (reply[0] == 2 && readLe32(reply, 1) == sequence &&
                 readLe32(reply, 5) == size && readLe16(reply, 9) == kMeetSe2SleepBackgroundChunkSize)
@@ -734,7 +738,7 @@ int V4l2Backend::setMeetSe2AutoSleepSeconds(int seconds, bool wideTimer) const
     int result;
     if (wideTimer) {
         const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
-        result = sendMeetSe2Frame(fd, kMeetSe2CameraControl, kMeetSe2SetAutoSleep,
+        result = sendMeetSe2Frame(fd, Recipient::CameraControl, kMeetSe2SetAutoSleep,
                                   meetSe2FrameSequence++, MeetSe2FrameArgument{static_cast<uint32_t>(seconds)});
         if (result == 0) {
             result = -EIO;
@@ -748,7 +752,7 @@ int V4l2Backend::setMeetSe2AutoSleepSeconds(int seconds, bool wideTimer) const
     } else {
         Payload command{0x0b, 2};
         writeLe16(command, 2, static_cast<uint16_t>(seconds));
-        result = ObsbotUvc::query(fd, UVC_SET_CUR, command) ? 0 : -errno;
+        result = ObsbotUvc::query(fd, ObsbotUvc::Request::SetCurrent, command) ? 0 : -errno;
     }
     ::close(fd);
     return result;
@@ -756,10 +760,10 @@ int V4l2Backend::setMeetSe2AutoSleepSeconds(int seconds, bool wideTimer) const
 
 int V4l2Backend::setMeetSe2MicrophoneDuringSleep(bool enabled) const
 {
-    return setMeetSe2ByteControl(0x13, static_cast<uint8_t>(enabled));
+    return setMeetSe2ByteControl(ObsbotUvc::Opcode::MicrophoneDuringSleep, static_cast<uint8_t>(enabled));
 }
 
-int V4l2Backend::setMeetSe2ByteControl(uint8_t opcode, uint8_t value) const
+int V4l2Backend::setMeetSe2ByteControl(ObsbotUvc::Opcode opcode, uint8_t value) const
 {
     if (meetSe2UsbAddress(m_devicePath).empty())
         return -ENODEV;
@@ -802,13 +806,13 @@ std::optional<int> V4l2Backend::getControlValue(uint32_t id)
     return ok ? std::optional<int>(ctrl.value) : std::nullopt;
 }
 
-bool V4l2Backend::setControl(uint32_t id, int value)
+bool V4l2Backend::setControl(ControlId control, int value)
 {
     int fd = openDevice();
     if (fd < 0)
         return false;
     struct v4l2_control ctrl{};
-    ctrl.id = id;
+    ctrl.id = control.id;
     ctrl.value = value;
     bool ok = ioctl(fd, VIDIOC_S_CTRL, &ctrl) == 0;
     ::close(fd);
@@ -859,21 +863,21 @@ std::vector<int> V4l2Backend::queryMenuValues(uint32_t id)
     return values;
 }
 
-bool V4l2Backend::setBrightness(int value) { return setControl(V4L2_CID_BRIGHTNESS, value); }
+bool V4l2Backend::setBrightness(int value) { return setControl(ControlId{V4L2_CID_BRIGHTNESS}, value); }
 int V4l2Backend::getBrightness() { return getControl(V4L2_CID_BRIGHTNESS); }
 V4l2Backend::ControlRange V4l2Backend::getBrightnessRange() { return queryRange(V4L2_CID_BRIGHTNESS); }
 
-bool V4l2Backend::setContrast(int value) { return setControl(V4L2_CID_CONTRAST, value); }
+bool V4l2Backend::setContrast(int value) { return setControl(ControlId{V4L2_CID_CONTRAST}, value); }
 int V4l2Backend::getContrast() { return getControl(V4L2_CID_CONTRAST); }
 V4l2Backend::ControlRange V4l2Backend::getContrastRange() { return queryRange(V4L2_CID_CONTRAST); }
 
-bool V4l2Backend::setSaturation(int value) { return setControl(V4L2_CID_SATURATION, value); }
+bool V4l2Backend::setSaturation(int value) { return setControl(ControlId{V4L2_CID_SATURATION}, value); }
 int V4l2Backend::getSaturation() { return getControl(V4L2_CID_SATURATION); }
 V4l2Backend::ControlRange V4l2Backend::getSaturationRange() { return queryRange(V4L2_CID_SATURATION); }
 
-bool V4l2Backend::setWhiteBalanceAuto(bool enabled) { return setControl(V4L2_CID_AUTO_WHITE_BALANCE, enabled ? 1 : 0); }
+bool V4l2Backend::setWhiteBalanceAuto(bool enabled) { return setControl(ControlId{V4L2_CID_AUTO_WHITE_BALANCE}, enabled ? 1 : 0); }
 bool V4l2Backend::getWhiteBalanceAuto() { return getControl(V4L2_CID_AUTO_WHITE_BALANCE) == 1; }
-bool V4l2Backend::setWhiteBalanceTemperature(int kelvin) { return setControl(V4L2_CID_WHITE_BALANCE_TEMPERATURE, kelvin); }
+bool V4l2Backend::setWhiteBalanceTemperature(int kelvin) { return setControl(ControlId{V4L2_CID_WHITE_BALANCE_TEMPERATURE}, kelvin); }
 int V4l2Backend::getWhiteBalanceTemperature() { return getControl(V4L2_CID_WHITE_BALANCE_TEMPERATURE); }
 V4l2Backend::ControlRange V4l2Backend::getWhiteBalanceTemperatureRange() { return queryRange(V4L2_CID_WHITE_BALANCE_TEMPERATURE); }
 
@@ -915,26 +919,26 @@ bool V4l2Backend::setWhiteBalanceChannels(WhiteBalanceChannels channels) const
     return queryWhiteBalanceChannels(VIDIOC_S_EXT_CTRLS, channels);
 }
 
-bool V4l2Backend::setPanAbsolute(int value) { return setControl(V4L2_CID_PAN_ABSOLUTE, value); }
+bool V4l2Backend::setPanAbsolute(int value) { return setControl(ControlId{V4L2_CID_PAN_ABSOLUTE}, value); }
 int V4l2Backend::getPanAbsolute() { return getControl(V4L2_CID_PAN_ABSOLUTE); }
 V4l2Backend::ControlRange V4l2Backend::getPanRange() { return queryRange(V4L2_CID_PAN_ABSOLUTE); }
 
-bool V4l2Backend::setTiltAbsolute(int value) { return setControl(V4L2_CID_TILT_ABSOLUTE, value); }
+bool V4l2Backend::setTiltAbsolute(int value) { return setControl(ControlId{V4L2_CID_TILT_ABSOLUTE}, value); }
 int V4l2Backend::getTiltAbsolute() { return getControl(V4L2_CID_TILT_ABSOLUTE); }
 V4l2Backend::ControlRange V4l2Backend::getTiltRange() { return queryRange(V4L2_CID_TILT_ABSOLUTE); }
 
-bool V4l2Backend::setZoomAbsolute(int value) { return setControl(V4L2_CID_ZOOM_ABSOLUTE, value); }
+bool V4l2Backend::setZoomAbsolute(int value) { return setControl(ControlId{V4L2_CID_ZOOM_ABSOLUTE}, value); }
 int V4l2Backend::getZoomAbsolute() { return getControl(V4L2_CID_ZOOM_ABSOLUTE); }
 V4l2Backend::ControlRange V4l2Backend::getZoomRange() { return queryRange(V4L2_CID_ZOOM_ABSOLUTE); }
 
 bool V4l2Backend::setAutoExposure(bool automatic)
 {
-    return setControl(V4L2_CID_EXPOSURE_AUTO, automatic ? V4L2_EXPOSURE_AUTO : V4L2_EXPOSURE_MANUAL);
+    return setControl(ControlId{V4L2_CID_EXPOSURE_AUTO}, automatic ? V4L2_EXPOSURE_AUTO : V4L2_EXPOSURE_MANUAL);
 }
 
-bool V4l2Backend::setExposureAbsolute(int value) { return setControl(V4L2_CID_EXPOSURE_ABSOLUTE, value); }
+bool V4l2Backend::setExposureAbsolute(int value) { return setControl(ControlId{V4L2_CID_EXPOSURE_ABSOLUTE}, value); }
 
-bool V4l2Backend::setAutoFocus(bool enabled) { return setControl(V4L2_CID_FOCUS_AUTO, enabled ? 1 : 0); }
+bool V4l2Backend::setAutoFocus(bool enabled) { return setControl(ControlId{V4L2_CID_FOCUS_AUTO}, enabled ? 1 : 0); }
 bool V4l2Backend::getAutoFocus() { return getControl(V4L2_CID_FOCUS_AUTO) == 1; }
-bool V4l2Backend::setFocusAbsolute(int value) { return setControl(V4L2_CID_FOCUS_ABSOLUTE, value); }
+bool V4l2Backend::setFocusAbsolute(int value) { return setControl(ControlId{V4L2_CID_FOCUS_ABSOLUTE}, value); }
 int V4l2Backend::getFocusAbsolute() { return getControl(V4L2_CID_FOCUS_ABSOLUTE); }

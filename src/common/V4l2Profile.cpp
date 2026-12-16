@@ -89,7 +89,7 @@ private:
     {
         if (camera.queryRange(control).writable)
             add(key, title, Kind::Switch, [this, control] { return camera.getControlValue(control); },
-                [this, control](int value) { return camera.setControl(control, value); });
+                [this, control](int value) { return camera.setControl(V4l2Backend::ControlId{control}, value); });
     }
 
     CameraDevice m_device;
@@ -109,10 +109,10 @@ public:
 
         if (!camera.queryRange(V4L2_CID_HFLIP).writable) {
             group("Framing", "Orientation");
-            toggle("mirror", "Mirror", ObsbotUvc::Mirror, 19, Storage::Preset);
+            toggle("mirror", "Mirror", ObsbotUvc::Opcode::Mirror, 19, Storage::Preset);
         }
         group("Audio", "Microphone");
-        toggle("audio_auto_gain", "Automatic Gain", ObsbotUvc::AudioAutoGain, 25, Storage::Setting);
+        toggle("audio_auto_gain", "Automatic Gain", ObsbotUvc::Opcode::AudioAutoGain, 25, Storage::Setting);
     }
 
     bool poll() override
@@ -136,7 +136,7 @@ private:
         return valid;
     }
 
-    void toggle(const char *key, const char *title, uint8_t opcode, size_t offset, Storage storage)
+    void toggle(const char *key, const char *title, ObsbotUvc::Opcode opcode, size_t offset, Storage storage)
     {
         if (m_status[offset] > 1)
             return;

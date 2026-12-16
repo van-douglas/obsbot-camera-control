@@ -55,12 +55,12 @@ CameraWindow::CameraWindow(GtkWindow *window) : m_window(window)
     if (!m_settings.valid())
         showToast("Invalid settings.yaml. Changes will not be saved.");
     m_preview.onError = [this](const char *message) {
-        showStatus("Preview Unavailable", message);
+        showStatus(Status::Unavailable, message);
         if (m_previewHidden)
             showToast(message);
     };
     gtk_widget_set_sensitive(m_bar, false);
-    showStatus("Waiting for Camera", "Connect a supported webcam to get started.");
+    showStatus(Status::Waiting, "Connect a supported webcam to get started.");
     const auto &app = m_settings.get("application");
     if (app.count("preview_hidden") && app.at("preview_hidden") == 1)
         setPreviewHidden(true);
@@ -352,7 +352,7 @@ void CameraWindow::confirmRestart(const CameraFeature &feature)
         m_restartPort = port;
         m_restartDeadline = g_get_monotonic_time() + 45 * G_TIME_SPAN_SECOND;
         disconnectCamera();
-        showStatus("Restarting Camera", "Waiting for the camera to reconnect…");
+        showStatus(Status::Restarting, "Waiting for the camera to reconnect…");
     });
     g_signal_connect_data(dialog, "response", G_CALLBACK(+[](AdwAlertDialog *, const char *response, Action *callback) {
         if (g_str_equal(response, "restart"))
@@ -370,7 +370,7 @@ void CameraWindow::disconnectCamera()
     gtk_widget_set_visible(GTK_WIDGET(m_outputMenu), false);
     gtk_widget_set_sensitive(m_bar, false);
     adw_window_title_set_subtitle(m_title, "");
-    showStatus("Waiting for Camera", "Reconnect your webcam.");
+    showStatus(Status::Waiting, "Reconnect your webcam.");
 }
 
 void CameraWindow::updateDevices()
@@ -421,7 +421,7 @@ void CameraWindow::checkCamera()
     if (m_restartDeadline && now > m_restartDeadline) {
         m_restartPort.clear();
         m_restartDeadline = 0;
-        showStatus("Camera Restart Timed Out", "Reconnect your webcam.");
+        showStatus(Status::Timeout, "Reconnect your webcam.");
     }
     const auto index = gtk_drop_down_get_selected(m_deviceMenu);
     if (index >= m_devices.size())
@@ -478,7 +478,7 @@ void CameraWindow::updateFormats()
     m_updating = false;
 }
 
-void CameraWindow::showStatus(const char *title, const char *description)
+void CameraWindow::showStatus(Status status, const char *description)
 {
     m_preview.stop();
     if (m_output >= 0) {
@@ -489,6 +489,16 @@ void CameraWindow::showStatus(const char *title, const char *description)
     }
     m_controls.setPreviewRate(0);
     gtk_picture_set_paintable(m_picture, nullptr);
+    const char *title;
+    switch (status) {
+    case Status::Unavailable: title = "Preview Unavailable"; break;
+    case Status::Waiting: title = "Waiting for Camera"; break;
+    case Status::Restarting: title = "Restarting Camera"; break;
+    case Status::Timeout: title = "Camera Restart Timed Out"; break;
+    case Status::Off: title = "Preview Off"; break;
+    case Status::Released: title = "Camera Released"; break;
+    default: return;
+    }
     adw_status_page_set_title(m_status, title);
     adw_status_page_set_description(m_status, description);
     if (!m_previewHidden || !m_profile)
@@ -611,12 +621,12 @@ void CameraWindow::updatePreview()
     if (m_previewHidden)
         gtk_stack_set_visible_child_name(m_stack, "controls");
     if (!m_previewWanted || (m_previewHidden && m_output < 0)) {
-        showStatus("Preview Off", "Camera controls are still available.");
+        showStatus(Status::Off, "Camera controls are still available.");
         return;
     }
     if (m_output < 0 && (m_previewReleased ||
                          (m_controls.releaseOnFocusLoss() && !gtk_window_is_active(m_window)))) {
-        showStatus("Camera Released", "Other apps can use the camera. Select Start Preview to resume.");
+        showStatus(Status::Released, "Other apps can use the camera. Select Start Preview to resume.");
         return;
     }
     const auto index = gtk_drop_down_get_selected(m_formatMenu);

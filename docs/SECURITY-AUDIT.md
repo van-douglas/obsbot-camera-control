@@ -8,12 +8,12 @@ The priorities below reflect impact and prerequisites. No high or critical issue
 
 | Project diagnostics | Baseline | Rescan |
 |---|---:|---:|
-| Clang-Tidy including Clang Static Analyzer | 67 | 7 |
-| GCC including `-fanalyzer` | 41 | 3 |
-| Distinct warnings | 108 | 10 |
-| Occurrences including repeated header warnings | 110 | 12 |
+| Clang-Tidy including Clang Static Analyzer | 67 | 0 |
+| GCC including `-fanalyzer` | 41 | 0 |
+| Distinct warnings | 108 | 0 |
+| Occurrences including repeated header warnings | 110 | 0 |
 
-The rescan used the same checks and reported no new diagnostics. The register retains all 108 original IDs. Filter **Scan state** to **Unchanged** for current warnings. **Absent** means the tool no longer reports that diagnostic. Some changes clarify intent or avoid false positives.
+The rescan used the same checks and reported no new diagnostics. The register retains all 108 original IDs. All 108 entries are now **Cleared**. **Absent** means the tool no longer reports that diagnostic. Some changes clarify intent or avoid false positives.
 
 ## Fixed after the baseline review
 
@@ -36,8 +36,8 @@ Two separate simulated profiles using the same saved values skipped privacy writ
 ### F04. Input budgets — low, availability
 
 - [Settings and presets](../src/common/Settings.cpp#L59) accept regular files up to 1 MiB. Reads are bounded even if a file grows. Each mapping permits up to 256 entries, identifiers up to 128 bytes and labels up to 1,024 bytes. Writes obey the same limits. Oversized input is left untouched.
-- [Sleep backgrounds](../src/gtk/SleepBackground.cpp#L33) accept PNG and JPEG files up to 16 MiB, 48 million pixels and 16,384 pixels per side. File metadata and streamed bytes are both checked. The loader requests scaling during size preparation. Decoder internals remain outside this review.
-- [OBS capture](../src/obs/MeetSe2Preview.cpp#L34) retains the 4 MiB compressed frame cap and verifies JPEG dimensions against the negotiated mode before and after decoding.
+- [Sleep backgrounds](../src/gtk/SleepBackground.cpp#L35) accept PNG and JPEG files up to 16 MiB, 48 million pixels and 16,384 pixels per side. File metadata and streamed bytes are both checked. The loader requests scaling during size preparation. Decoder internals remain outside this review.
+- [OBS capture](../src/obs/MeetSe2Preview.cpp#L31) retains the 4 MiB compressed frame cap and verifies JPEG dimensions against the negotiated mode before and after decoding.
 
 Tests covered normal and oversized YAML, excessive sections, a FIFO, PNG and JPEG conversion, byte and dimension boundaries, task completion and cancellation, and matching, mismatched and invalid OBS frames. File selection through a live desktop dialog and hardware uploads remain untested in this pass.
 
@@ -45,13 +45,15 @@ Tests covered normal and oversized YAML, excessive sections, a FIFO, PNG and JPE
 
 [The build script](../build.sh#L8) resolves its own path and anchors build and cleanup to the checkout. It refuses a symlinked build directory. A temporary checkout test invoked cleanup through a symlinked launcher from a separate directory. The caller's sentinel survived and a symlinked build directory was rejected. Building from outside the checkout also passed.
 
-## Remaining diagnostics
+## Final ten diagnostics
 
-Seven Clang-Tidy warnings flag adjacent arguments with similar types. The review found no swapped calls. Consider stronger types when changing these interfaces. Three GCC diagnostics remain unconfirmed.
+The last seven Clang-Tidy reports concerned interchangeable arguments. Control IDs, UVC requests and opcodes, command recipients, OBS stream selectors and GTK status choices now have separate types. The compiler checks the argument roles. Mock transport checks verified the seven byte opcodes, framed requests, and OBS probe and commit values.
 
-- **W008** concerns the uploader closure in [MeetSe2Profile.cpp](../src/common/MeetSe2Profile.cpp#L176). Both strings are captured by value. GCC traces an exception path while opening the camera.
-- **W092** flags the transfer allocated in [SleepBackground.cpp](../src/gtk/SleepBackground.cpp#L151). GTask owns the transfer through a destroy handler. Simulated completion and cancellation passed.
-- **W093** concerns construction of the [GTK window controller](../src/gtk/main.cpp#L15). The window owns the controller through a destroy handler. Runtime window teardown deserves separate testing.
+The last three GCC reports concerned initialization and ownership. They no longer appear with the original analyzer flags.
+
+- **W008**. The [upload backend](../src/common/V4l2Backend.cpp#L648) verifies the expected USB address after opening the transfer descriptor while holding the upload lock. A simulated identity mismatch returned before any USB command.
+- **W092**. The [upload job](../src/gtk/SleepBackground.cpp#L152) is constructed under unique ownership before transfer to GTask. A headless GTK test simulated selection and cancellation and verified that the callback objects were released in both cases.
+- **W093**. The [window controller](../src/gtk/main.cpp#L16) is constructed under unique ownership before GTK takes over. The headless test verified window destruction and reopening, preset operations, camera switching and reconnection.
 
 ## Tool results and scope
 

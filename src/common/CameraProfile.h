@@ -57,7 +57,8 @@ protected:
     void group(const char *page, const char *title);
     void standardFraming(std::function<bool()> manual);
     void standardImage();
-    void number(const char *key, const char *title, uint32_t control, int divisor = 1,
+    using ControlId = V4l2Backend::ControlId;
+    void number(const char *key, const char *title, ControlId control, int divisor = 1,
                 std::function<bool()> enabled = [] { return true; });
 private:
     std::string m_page, m_group;

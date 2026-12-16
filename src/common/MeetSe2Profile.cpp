@@ -173,8 +173,9 @@ std::function<bool(const uint8_t *, size_t)> MeetSe2Profile::uploader() const
 {
     return [path = camera.devicePath(), original = address()](const uint8_t *data, size_t size) {
         V4l2Backend device;
-        return !original.empty() && device.open(path) && V4l2Backend::meetSe2UsbAddress(path) == original &&
-               device.uploadMeetSe2SleepBackground(data, size) == 0;
+        if (original.empty() || !device.open(path))
+            return false;
+        return device.uploadMeetSe2SleepBackground(original, data, size) == 0;
     };
 }
 

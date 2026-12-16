@@ -18,7 +18,8 @@ private:
     void updatePreview();
     void focusChanged();
     void setPreviewHidden(bool hidden);
-    void showStatus(const char *title, const char *description);
+    enum class Status { Unavailable, Waiting, Restarting, Timeout, Off, Released };
+    void showStatus(Status status, const char *description);
     void showToast(const char *message);
     void confirmRestart(const CameraFeature &feature);
     void savePreview();
