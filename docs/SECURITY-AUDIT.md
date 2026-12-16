@@ -65,7 +65,7 @@ The review excluded live streaming, camera writes, proprietary firmware, third-p
 
 ## Extended local audit of 21801d8 — 15 December 2026
 
-The four additional sheets in the [Excel register](SECURITY-AUDIT.xlsx) contain 24 test summaries, 37 diagnostics, six advisory matches and 144 linked packages. The original GCC and Clang checks still produced zero project warnings across all 13 translation units. The additional tools cover different issues.
+The extended audit sheets in the [Excel register](SECURITY-AUDIT.xlsx) contain 24 test summaries, 37 diagnostics, six advisory matches and 144 linked packages. The original GCC and Clang checks still produced zero project warnings across all 13 translation units. The additional tools cover different issues.
 
 ### Local remediation and verification
 
@@ -86,7 +86,24 @@ The private `.lock` files remain beside the YAML files. Saves fail if another wr
 
 Syft cataloged 144 installed Arch packages owning libraries resolved by the release builds, including indirect dependencies. This inventory excludes modules loaded on demand. Grype and arch-audit matched the same six Arch advisory groups across libxml2, libtiff, OpenJPEG and OpenSSL. They share advisory data. The matches lack fixed versions in that data and do not establish exposure in these builds. Trivy reported Arch as unsupported for this input.
 
-The high-rated [libxml2 record](https://security.archlinux.org/AVG-2898) needs version review. The installed version was 2.15.4-1 and [upstream 2.14.5 notes](https://raw.githubusercontent.com/GNOME/libxml2/v2.14.5/NEWS) document relevant Schematron and shell fixes. The [OpenJPEG changelog](https://github.com/uclouvain/openjpeg/blob/v2.5.4/CHANGELOG.md) includes a fix for CVE-2021-3575. Check the specific [OpenSSL branches](https://openssl-library.org/news/vulnerabilities-3.0/index.html) and [libtiff release history](https://libtiff.gitlab.io/libtiff/releases/v4.5.0.html) before treating the other matches as applicable.
+#### Dependency exceptions reviewed 15 December 2026
+
+All six matches are exceptions for the listed Arch Linux x86_64 builds. **No update is required for these 28 CVEs.** The installed versions came from `pacman -Q`. The stable versions came from Arch's live package API and the core and extra mirror databases. OpenSSL has a newer package available for routine maintenance.
+
+| Arch advisory | Package | Installed | Arch stable | Evidence |
+|---|---|---|---|---|
+| [AVG-2765](https://security.archlinux.org/AVG-2765) | [openssl](https://archlinux.org/packages/core/x86_64/openssl/) | 4.1.0-1 | 4.1.1-1 | Both versions fall outside the [affected c_rehash ranges](https://openssl-library.org/news/vulnerabilities/index.html#CVE-2022-2068). |
+| [AVG-2882](https://security.archlinux.org/AVG-2882) | [openssl](https://archlinux.org/packages/core/x86_64/openssl/) | 4.1.0-1 | 4.1.1-1 | [CVE-2025-4575](https://openssl-library.org/news/vulnerabilities-3.5/index.html#CVE-2025-4575) affects the 3.5.0 x509 command before 3.5.1. |
+| [AVG-2850](https://security.archlinux.org/AVG-2850) | [openjpeg2](https://archlinux.org/packages/extra/x86_64/openjpeg2/) | 2.5.4-1 | 2.5.4-1 | v2.5.4 includes the [opj_decompress fix](https://github.com/uclouvain/openjpeg/commit/7bd884f8750892de4f50bf4642fcfbe7011c6bdf). |
+| [AVG-2898](https://security.archlinux.org/AVG-2898) | [libxml2](https://archlinux.org/packages/core/x86_64/libxml2/) | 2.15.4-1 | 2.15.4-1 | v2.15.4 includes the [shell fix](https://github.com/GNOME/libxml2/commit/069bcda17d8194e9582c64dd4bc9dac99b015810) and fixes for all three Schematron CVEs. |
+| [AVG-2721](https://security.archlinux.org/AVG-2721) | [libtiff](https://archlinux.org/packages/extra/x86_64/libtiff/) | 4.7.2-2 | 4.7.2-2 | Both upstream fixes are in v4.7.2. |
+| [AVG-2842](https://security.archlinux.org/AVG-2842) | [libtiff](https://archlinux.org/packages/extra/x86_64/libtiff/) | 4.7.2-2 | 4.7.2-2 | v4.7.2 includes the upstream fixes for all 19 CVEs. |
+
+The **CVE evidence** sheet in the [audit register](SECURITY-AUDIT.xlsx) links each CVE to its tracker record, Arch recipe and upstream evidence. For libtiff, libxml2 and OpenJPEG, review used `git merge-base --is-ancestor` to verify the fix commits in the release histories selected by Arch. OpenSSL review used the vendor's affected version ranges. This was a source and packaging review without binary exploit tests.
+
+Keep the original scanner results visible. Reassess any new package build, changed CVE list or revised upstream advisory before extending an exception. These decisions cover only the CVEs and versions listed in the register.
+
+#### Secret scans
 
 Gitleaks reported no matches in the tracked export or the all-ref scan with merge diffs. It counted 175 scanned commits out of 179 reachable commits. This is limited to content the scanner processed.
 
