@@ -1,7 +1,7 @@
 # Maintainer: Aaron Bockelie <aaronsb@gmail.com>
 pkgname=obsbot-camera-control
-pkgver=1.3.0
-pkgrel=2
+pkgver=0.1
+pkgrel=1
 pkgdesc="GTK and command-line webcam controls for Linux"
 arch=('x86_64')
 url="https://github.com/aaronsb/${pkgname}"
