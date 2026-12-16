@@ -62,3 +62,31 @@ Clang-Tidy and Clang Static Analyzer 23.1.5 covered all 13 C++ translation units
 GTK, CLI and optional OBS builds passed. AddressSanitizer and UndefinedBehaviorSanitizer passed the local frame, settings, background and simulated CLI checks. Leak checking was disabled during this rescan. Separate checks verified USB field serialization, CRC, snapshot permissions and two simulated profiles. The rebuilt CLI listed a physical Meet SE 2 and read firmware 1.4.13.1 without applying settings. These harnesses are local build material.
 
 The review excluded live streaming, camera writes, proprietary firmware, third-party library internals and dependency advisories.
+
+## Extended local audit of 21801d8 — 15 December 2026
+
+The four additional sheets in the [Excel register](SECURITY-AUDIT.xlsx) contain 24 test summaries, 37 diagnostics, six advisory matches and 144 linked packages. The original GCC and Clang checks still produced zero project warnings across all 13 translation units. The additional tools cover different issues.
+
+### Open work
+
+1. **Prevent lost settings updates.** Two instances of [Settings](../src/common/Settings.cpp#L141) loaded the same empty file. The first saved section alpha and the second saved beta. Both calls succeeded, but only beta remained. The whole-file replacement preserves parseability while allowing a stale in-memory copy to erase unrelated changes. This matters for independent writers, including external editors. The test used two writer objects. The normal CLI reads settings. Lock the read, merge and save operation or reject stale writes, then test independent updates to different sections.
+2. **Pin the Arch build container.** Zizmor auditor mode rated the [floating container tag](../.github/workflows/build.yml#L59) high. Its default mode suppressed this finding. Pin a reviewed digest and plan updates. Actionlint passed.
+3. **Register regression tests.** CTest reported zero tests. Both CI jobs accept an empty suite. Register the hardware-independent cases separately from release targets and fail CI if the suite disappears.
+4. **Review release hardening.** Checksec and readelf reported partial RELRO on both executables and the OBS module. No fortified calls were detected. Evaluate immediate binding and compiler fortification in release and package builds. The executables were PIE, all three artifacts had stack canaries and non-executable stacks, and none had RPATH or RUNPATH.
+5. **Triage tool diagnostics.** Cppcheck reported six missing default initializers, nine style suggestions and two performance suggestions. The scan modeled GTK version checks as true and the OBS module declaration as empty. No uninitialized read was demonstrated. ShellCheck reported two errors in message formatting, 16 warnings and one note. Review makepkg-provided metadata separately. The staged install, desktop validation, uninstall, configuration preservation and cleanup tests passed.
+
+### Dependency and secret scans
+
+Syft cataloged 144 installed Arch packages owning libraries resolved by the release builds, including indirect dependencies. This inventory excludes modules loaded on demand. Grype and arch-audit matched the same six Arch advisory groups across libxml2, libtiff, OpenJPEG and OpenSSL. They share advisory data. The matches lack fixed versions in that data and do not establish exposure in these builds. Trivy reported Arch as unsupported for this input.
+
+The high-rated [libxml2 record](https://security.archlinux.org/AVG-2898) needs version review. The installed version was 2.15.4-1 and [upstream 2.14.5 notes](https://raw.githubusercontent.com/GNOME/libxml2/v2.14.5/NEWS) document relevant Schematron and shell fixes. The [OpenJPEG changelog](https://github.com/uclouvain/openjpeg/blob/v2.5.4/CHANGELOG.md) includes a fix for CVE-2021-3575. Check the specific [OpenSSL branches](https://openssl-library.org/news/vulnerabilities-3.0/index.html) and [libtiff release history](https://libtiff.gitlab.io/libtiff/releases/v4.5.0.html) before treating the other matches as applicable.
+
+Gitleaks reported no matches in the tracked export or the all-ref scan with merge diffs. It counted 175 scanned commits out of 179 reachable commits. This is limited to content the scanner processed.
+
+### Runtime evidence and limits
+
+- AddressSanitizer, UndefinedBehaviorSanitizer and leak checks passed the simulated CLI, USB, configuration, image and OBS decoder harnesses. GTK ran separately with leak detection disabled. Valgrind Memcheck reported zero errors and no lost allocations on the mock CLI. Memcheck and Helgrind used an isolated signed Arch glibc 2.44 runtime with matching debug symbols because host loader symbols were unavailable.
+- Four workers completed 100,000 synthetic backend cycles. ThreadSanitizer and Helgrind reported no errors in that workload. Helgrind recorded 109 suppressed events. The native run held four descriptors and measured 5,544 KiB resident memory at both 50,000 and 100,000 cycles. This does not cover every GTK or OBS interleaving.
+- Invalid responses, disconnects at four upload stages, recovery, replacement refusal, private permissions, malformed YAML, concurrent reads and an interrupted writer passed. Interrupted writes and stale writers are separate cases.
+- Headless Wayland checks passed for camera switching, reconnect, presets, cancellation and focus release. The synthetic source lacks the physical source's device property and emitted corresponding GLib warnings. A separate test used generated video and memory-backed output. After resetting the buffer and waiting for startup on each run, all five stops closed the output descriptor and produced no further bytes in 120 ms.
+- No IPv4 or IPv6 sockets appeared in the traced CLI and GTK paths. Local IPC and discovery opens of video nodes occurred. The physical status query returned Meet SE 2 firmware 1.4.13.1 and closed all 62 successful video-node opens. Independent desktop services, live camera streaming, physical writes, actual USB unplugging and external loopback consumers were outside this test.
