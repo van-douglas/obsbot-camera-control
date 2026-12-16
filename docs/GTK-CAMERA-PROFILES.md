@@ -60,3 +60,7 @@ meet_se_2_1:
 - **Transient** excludes the control from both. Use this for sleep, uploads, restart commands and privacy controls that require an explicit choice on the selected camera. Model-wide settings must never restore the status light or the sleep microphone.
 
 Use unique keys within each model. The settings writer replaces the file atomically and preserves other sections. Edit files with the app closed. Invalid files are left untouched. Formatting and YAML comments are lost on the next successful save.
+
+## File limits
+
+Settings and presets must be regular YAML files up to 1 MiB each. Each mapping allows 256 entries, including the optional preset name. Identifiers are limited to 128 bytes and preset names to 1,024 UTF-8 bytes. If a file exceeds these limits, the application skips its contents and leaves the file untouched.

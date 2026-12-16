@@ -26,10 +26,11 @@ std::optional<CameraDevice> probe(int fd, const std::string &path, const std::st
 {
     v4l2_capability cap{};
     const int result = ioctl(fd, VIDIOC_QUERYCAP, &cap);
+    constexpr uint32_t outputFlags = V4L2_CAP_VIDEO_OUTPUT | V4L2_CAP_VIDEO_M2M;
     const auto flags = (cap.capabilities & V4L2_CAP_DEVICE_CAPS) ? cap.device_caps : cap.capabilities;
     const std::string driver(reinterpret_cast<char *>(cap.driver));
     if (result || !(flags & V4L2_CAP_VIDEO_CAPTURE) || !(flags & V4L2_CAP_STREAMING) ||
-        (flags & (V4L2_CAP_VIDEO_OUTPUT | V4L2_CAP_VIDEO_M2M)) || driver == "v4l2 loopback")
+        (flags & outputFlags) || driver == "v4l2 loopback")
         return {};
 
     const auto node = fs::path("/sys/class/video4linux") / fs::path(path).filename();
@@ -146,7 +147,7 @@ private:
                     return false;
                 ObsbotUvc::Payload status{};
                 const bool ok = ObsbotUvc::readStatus(fd, status, 0x24) && status[offset] <= 1 &&
-                                ObsbotUvc::setByte(fd, opcode, value) &&
+                                ObsbotUvc::setByte(fd, opcode, static_cast<uint8_t>(value)) &&
                                 ObsbotUvc::readStatus(fd, status, 0x24) && status[offset] == value;
                 close(fd);
                 if (ok)

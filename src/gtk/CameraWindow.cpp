@@ -133,7 +133,7 @@ GtkWidget *CameraWindow::previewPane(AdwOverlaySplitView *split)
         self->disconnectCamera();
         auto *model = gtk_drop_down_get_model(self->m_deviceMenu);
         if (g_list_model_get_n_items(model) > self->m_devices.size())
-            gtk_string_list_remove(GTK_STRING_LIST(model), self->m_devices.size());
+            gtk_string_list_remove(GTK_STRING_LIST(model), static_cast<guint>(self->m_devices.size()));
         if (self->m_devices.size() == 1) {
             gtk_widget_set_visible(GTK_WIDGET(self->m_deviceMenu), false);
             gtk_widget_set_visible(GTK_WIDGET(self->m_title), true);
@@ -258,11 +258,11 @@ void CameraWindow::savePreview()
                   {"rotation", m_appliedRotation}};
     const auto index = gtk_drop_down_get_selected(m_formatMenu);
     if (index < m_formats.size()) {
-        values["width"] = m_formats[index].width;
+        values["width"] = static_cast<int>(m_formats[index].width);
         values["raw"] = m_formats[index].raw;
-        values["fps_denominator"] = m_formats[index].denominator;
-        values["height"] = m_formats[index].height;
-        values["fps"] = m_formats[index].fps;
+        values["fps_denominator"] = static_cast<int>(m_formats[index].denominator);
+        values["height"] = static_cast<int>(m_formats[index].height);
+        values["fps"] = static_cast<int>(m_formats[index].fps);
     }
     if (!m_settings.update(m_profile->id(), values))
         showToast("Could not save settings.yaml");
@@ -354,9 +354,9 @@ void CameraWindow::confirmRestart(const CameraFeature &feature)
         disconnectCamera();
         showStatus("Restarting Camera", "Waiting for the camera to reconnect…");
     });
-    g_signal_connect_data(dialog, "response", G_CALLBACK(+[](AdwAlertDialog *, const char *response, Action *action) {
+    g_signal_connect_data(dialog, "response", G_CALLBACK(+[](AdwAlertDialog *, const char *response, Action *callback) {
         if (g_str_equal(response, "restart"))
-            (*action)();
+            (*callback)();
     }), action, [](gpointer data, GClosure *) { delete static_cast<Action *>(data); }, G_CONNECT_DEFAULT);
     adw_dialog_present(ADW_DIALOG(dialog), GTK_WIDGET(m_window));
 }
@@ -389,7 +389,7 @@ void CameraWindow::updateDevices()
             selected = i;
     }
     if (!m_devices.empty() && selected >= m_devices.size()) {
-        selected = m_devices.size();
+        selected = static_cast<guint>(m_devices.size());
         gtk_string_list_append(model, "Select a camera");
     }
     m_updating = true;
@@ -510,15 +510,15 @@ static void holdPanel(GtkWidget *panel)
     auto *snapshot = gtk_picture_new_for_paintable(image);
     gtk_stack_add_named(pages, snapshot, "snapshot");
     gtk_stack_set_visible_child(pages, snapshot);
-    gtk_widget_add_tick_callback(panel, +[](GtkWidget *panel, GdkFrameClock *, gpointer data) -> gboolean {
+    gtk_widget_add_tick_callback(panel, +[](GtkWidget *widget, GdkFrameClock *, gpointer data) -> gboolean {
         auto *ready = static_cast<bool *>(data);
         if (!*ready) {
             *ready = true;
             return G_SOURCE_CONTINUE;
         }
-        auto *pages = GTK_STACK(panel);
-        gtk_stack_set_visible_child_name(pages, "settings");
-        gtk_stack_remove(pages, gtk_stack_get_child_by_name(pages, "snapshot"));
+        auto *stack = GTK_STACK(widget);
+        gtk_stack_set_visible_child_name(stack, "settings");
+        gtk_stack_remove(stack, gtk_stack_get_child_by_name(stack, "snapshot"));
         return G_SOURCE_REMOVE;
     }, new bool(false), [](gpointer data) { delete static_cast<bool *>(data); });
 }

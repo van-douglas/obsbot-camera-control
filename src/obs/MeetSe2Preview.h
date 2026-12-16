@@ -12,7 +12,7 @@ class MeetSe2Preview : public QThread
 public:
     struct Mode {
         QSize size;
-        int fps;
+        unsigned fps;
         quint8 frameIndex;
 
         QString id() const;

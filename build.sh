@@ -5,6 +5,10 @@
 
 set -e
 
+# Resolve symlinked launchers and keep build and clean inside this checkout.
+script_path=$(realpath -- "${BASH_SOURCE[0]}")
+cd -- "${script_path%/*}"
+
 # Check if we're in an interactive terminal
 if [ -t 1 ]; then
     # Colors for output
@@ -26,7 +30,11 @@ fi
 INSTALL_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
-BUILD_DIR="build"
+BUILD_DIR="$PWD/build"
+if [[ -L "$BUILD_DIR" ]]; then
+    echo "Refusing to use a symlink as the build directory." >&2
+    exit 1
+fi
 BIN_DIR="bin"
 PROJECT_NAME="obsbot"
 
@@ -210,7 +218,7 @@ do_build() {
             print_msg "$YELLOW" "Detected stale CMake cache from: $CACHE_HOME"
             print_msg "$BLUE" "Cleaning $BUILD_DIR/ to regenerate build files..."
             cd ..
-            rm -rf "$BUILD_DIR"
+            rm -rf -- "$BUILD_DIR"
             mkdir -p "$BUILD_DIR"
             cd "$BUILD_DIR"
         fi
@@ -303,7 +311,7 @@ do_install() {
 do_clean() {
     if [ -d "$BUILD_DIR" ]; then
         print_msg "$YELLOW" "🧹 Removing build directory..."
-        rm -rf "$BUILD_DIR"
+        rm -rf -- "$BUILD_DIR"
         print_msg "$GREEN" "✓ Clean complete!"
     else
         print_msg "$YELLOW" "Build directory doesn't exist. Nothing to clean."

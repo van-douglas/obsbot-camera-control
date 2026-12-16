@@ -3,7 +3,6 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
-#include <dirent.h>
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -20,6 +19,7 @@
 namespace {
 
 using ObsbotUvc::Payload;
+constexpr uint32_t unavailableFlags = V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_READ_ONLY;
 constexpr uint8_t kMeetSe2CameraControl = 0x02;
 constexpr uint8_t kMeetSe2DeviceInfo = 0x0d;
 constexpr uint16_t kMeetSe2GetFirmwareVersion = 0x0408;
@@ -39,35 +39,35 @@ uint16_t meetSe2FrameSequence = 1;
 
 void writeLe16(Payload &payload, size_t offset, uint16_t value)
 {
-    payload[offset] = value & 0xff;
-    payload[offset + 1] = value >> 8;
+    payload[offset] = static_cast<uint8_t>(value & 0xffu);
+    payload[offset + 1] = static_cast<uint8_t>(value >> 8u);
 }
 
 uint16_t readLe16(const Payload &payload, size_t offset)
 {
-    return payload[offset] | (payload[offset + 1] << 8);
+    return static_cast<uint16_t>(payload[offset] | (unsigned(payload[offset + 1]) << 8u));
 }
 
 void writeLe32(Payload &payload, size_t offset, uint32_t value)
 {
-    writeLe16(payload, offset, value & 0xffff);
-    writeLe16(payload, offset + 2, value >> 16);
+    writeLe16(payload, offset, value & 0xffffu);
+    writeLe16(payload, offset + 2, static_cast<uint16_t>(value >> 16u));
 }
 
 uint32_t readLe32(const Payload &payload, size_t offset)
 {
-    return readLe16(payload, offset) | (uint32_t(readLe16(payload, offset + 2)) << 16);
+    return readLe16(payload, offset) | (uint32_t(readLe16(payload, offset + 2)) << 16u);
 }
 
 uint16_t crc16Usb(const unsigned char *data, size_t size)
 {
-    uint16_t crc = 0xffff;
+    uint32_t crc = 0xffffu;
     for (size_t index = 0; index < size; ++index) {
         crc ^= data[index];
         for (int bit = 0; bit < 8; ++bit)
-            crc = (crc & 1) ? (crc >> 1) ^ 0xa001 : crc >> 1;
+            crc = (crc & 1u) ? (crc >> 1u) ^ 0xa001u : crc >> 1u;
     }
-    return crc ^ 0xffff;
+    return static_cast<uint16_t>(crc ^ 0xffffu);
 }
 
 struct MeetSe2FrameArgument {
@@ -89,7 +89,7 @@ int sendMeetSe2Frame(int fd, uint8_t recipient, uint16_t commandId, uint16_t seq
     if (argument) {
         writeLe16(frame, 12, argument->length);
         for (size_t index = 0; index < argument->length; ++index)
-            frame[16 + index] = (argument->value >> (8 * index)) & 0xff;
+            frame[16 + index] = (argument->value >> (8 * index)) & 0xffu;
         writeLe16(frame, 14, crc16Usb(frame.data() + 12, 4 + argument->length));
     }
     return ObsbotUvc::query(fd, UVC_SET_CUR, frame, 2) ? 0 : -errno;
@@ -120,7 +120,7 @@ std::optional<uint32_t> readMeetSe2FrameValue(int fd, uint8_t recipient, uint16_
 
         if (dataLength == 1)
             return reply[16];
-        return readLe16(reply, 16) | (uint32_t(readLe16(reply, 18)) << 16);
+        return readLe32(reply, 16);
     }
     return std::nullopt;
 }
@@ -150,9 +150,9 @@ V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
         controls.audioAutoGain = status[0x19] != 0;
     if (status[0x09] == 1 || status[0x09] == 3)
         controls.sleeping = status[0x09] == 3;
-    if ((status[0x1a] & 0x03) == 0x03) {
+    if ((status[0x1a] & 0x03u) == 0x03) {
         controls.sleepBackgroundIndex = status[0x1b];
-        controls.hasCustomSleepBackground = (status[0x1a] & (1 << V4l2Backend::kMeetSe2CustomSleepBackgroundIndex)) != 0;
+        controls.hasCustomSleepBackground = (status[0x1a] & (1u << unsigned(V4l2Backend::kMeetSe2CustomSleepBackgroundIndex))) != 0;
     }
     const int timeout = readLe16(status, 0x0a);
     controls.autoSleepSeconds = timeout < 0x8000 ? timeout : timeout - 0x10000;
@@ -162,10 +162,10 @@ V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
         controls.mirror = status[0x13] != 0;
     if (status[0x21] <= 3)
         controls.statusLightLevel = status[0x21];
-    const uint8_t distance = status[0x22] & 0x0f;
+    const uint8_t distance = status[0x22] & 0x0fu;
     if (distance <= static_cast<uint8_t>(V4l2Backend::MeetSe2RadioDistance::Far))
         controls.radioDistance = static_cast<V4l2Backend::MeetSe2RadioDistance>(distance);
-    controls.microphoneEnabled = (status[0x22] & 0x10) != 0;
+    controls.microphoneEnabled = (status[0x22] & 0x10u) != 0;
     switch (status[0x0c]) {
         // The camera can apply the upside-down correction itself.
         case 0x00:
@@ -190,13 +190,13 @@ V4l2Backend::MeetSe2Controls readMeetSe2Controls(int fd)
         controls.autoFraming = status[0x11] != 0;
 
     // The status packs the gesture toggles, framing mode and zoom ratio in LE16.
-    const uint16_t gestureSettings = status[0x26] | (status[0x27] << 8);
-    const auto zoomRatio = static_cast<uint16_t>(gestureSettings >> 4);
+    const unsigned gestureSettings = readLe16(status, 0x26);
+    const auto zoomRatio = static_cast<uint16_t>(gestureSettings >> 4u);
     if (zoomRatio >= 100 && zoomRatio <= 400) {
         controls.gestures = V4l2Backend::MeetSe2GestureSettings{
-            (gestureSettings & 0x01) != 0,
-            static_cast<uint8_t>((gestureSettings >> 1) & 0x03),
-            (gestureSettings & 0x08) != 0,
+            (gestureSettings & 0x01u) != 0,
+            static_cast<uint8_t>((gestureSettings >> 1u) & 0x03u),
+            (gestureSettings & 0x08u) != 0,
             zoomRatio
         };
     }
@@ -215,7 +215,7 @@ V4l2Backend::~V4l2Backend()
 bool V4l2Backend::open(const std::string &devicePath)
 {
     close();
-    int fd = ::open(devicePath.c_str(), O_RDWR | O_NONBLOCK);
+    int fd = ::open(devicePath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return false;
     ::close(fd);
@@ -234,7 +234,7 @@ int V4l2Backend::openDevice() const
 {
     if (m_devicePath.empty())
         return -1;
-    return ::open(m_devicePath.c_str(), O_RDWR | O_NONBLOCK);
+    return ::open(m_devicePath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
 }
 
 std::string V4l2Backend::findObsbotDevice(const std::string &meetSe2Port)
@@ -258,23 +258,21 @@ std::string V4l2Backend::findOtherObsbotDevice()
 
 std::string V4l2Backend::findCaptureDevice(CaptureDeviceType type, const std::string &meetSe2Port)
 {
-    DIR *dir = opendir("/dev");
-    if (!dir)
-        return {};
-
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != nullptr) {
-        std::string name = entry->d_name;
-        if (name.find("video") != 0)
+    namespace fs = std::filesystem;
+    std::error_code error;
+    fs::directory_iterator it("/sys/class/video4linux", error);
+    for (; !error && it != fs::directory_iterator{}; it.increment(error)) {
+        const auto name = it->path().filename().string();
+        if (name.compare(0, 5, "video") != 0)
             continue;
 
-        std::string path = "/dev/" + name;
+        const std::string path = "/dev/" + name;
         if (type == CaptureDeviceType::MeetSe2) {
             const auto port = meetSe2UsbPort(path);
             if (port.empty() || (!meetSe2Port.empty() && port != meetSe2Port))
                 continue;
         }
-        int fd = ::open(path.c_str(), O_RDWR | O_NONBLOCK);
+        int fd = ::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0)
             continue;
 
@@ -286,13 +284,11 @@ std::string V4l2Backend::findCaptureDevice(CaptureDeviceType type, const std::st
                 (type != CaptureDeviceType::OtherObsbot ||
                  (std::memcmp(cap.bus_info, "usb-", 4) == 0 && meetSe2UsbPort(path).empty()))) {
                 ::close(fd);
-                closedir(dir);
                 return path;
             }
         }
         ::close(fd);
     }
-    closedir(dir);
     return {};
 }
 
@@ -346,7 +342,7 @@ V4l2Backend::MeetSe2Controls V4l2Backend::getMeetSe2Controls() const
     return controls;
 }
 
-std::string V4l2Backend::getMeetSe2FirmwareVersion() const
+std::optional<uint32_t> V4l2Backend::getMeetSe2FirmwareVersion() const
 {
     if (meetSe2UsbAddress(m_devicePath).empty())
         return {};
@@ -356,11 +352,7 @@ std::string V4l2Backend::getMeetSe2FirmwareVersion() const
     const std::lock_guard<std::mutex> lock(meetSe2FramedMutex);
     const auto version = readMeetSe2FrameValue(fd, kMeetSe2DeviceInfo, kMeetSe2GetFirmwareVersion, 8);
     ::close(fd);
-    if (!version || *version == 0)
-        return {};
-
-    return std::to_string(*version >> 24) + '.' + std::to_string((*version >> 16) & 0xff) + '.' +
-           std::to_string((*version >> 8) & 0xff) + '.' + std::to_string(*version & 0xff);
+    return version == 0 ? std::nullopt : version;
 }
 
 std::optional<bool> V4l2Backend::getMeetSe2FramedFlag(uint16_t commandId, uint16_t dataLength) const
@@ -517,8 +509,8 @@ int V4l2Backend::updateMeetSe2Gestures(const MeetSe2GestureChange &change, MeetS
             Payload command{
                 0x20, 0x05, static_cast<uint8_t>(requested.autoFraming),
                 requested.framingMode, static_cast<uint8_t>(requested.zoomEnabled),
-                static_cast<uint8_t>(requested.zoomRatio & 0xff),
-                static_cast<uint8_t>(requested.zoomRatio >> 8)
+                static_cast<uint8_t>(requested.zoomRatio & 0xffu),
+                static_cast<uint8_t>(requested.zoomRatio >> 8u)
             };
             if (!ObsbotUvc::query(fd, UVC_SET_CUR, command))
                 result = -errno;
@@ -835,10 +827,10 @@ V4l2Backend::ControlRange V4l2Backend::queryRange(uint32_t id)
     if (ioctl(fd, VIDIOC_QUERYCTRL, &qctrl) == 0) {
         range.min = qctrl.minimum;
         range.max = qctrl.maximum;
-        range.step = qctrl.step == 0 ? 1 : qctrl.step;
+        range.step = qctrl.step <= 0 ? 1 : qctrl.step;
         range.defaultValue = qctrl.default_value;
         range.valid = true;
-        range.writable = (qctrl.flags & (V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_READ_ONLY)) == 0;
+        range.writable = (qctrl.flags & unavailableFlags) == 0;
     }
     ::close(fd);
     return range;
@@ -854,7 +846,7 @@ std::vector<int> V4l2Backend::queryMenuValues(uint32_t id)
     v4l2_queryctrl control{};
     control.id = id;
     if (ioctl(fd, VIDIOC_QUERYCTRL, &control) == 0 && control.type == V4L2_CTRL_TYPE_MENU &&
-        control.minimum >= 0 && (control.flags & (V4L2_CTRL_FLAG_DISABLED | V4L2_CTRL_FLAG_READ_ONLY)) == 0) {
+        control.minimum >= 0 && (control.flags & unavailableFlags) == 0) {
         for (int64_t index = control.minimum; index <= control.maximum; ++index) {
             v4l2_querymenu item{};
             item.id = id;

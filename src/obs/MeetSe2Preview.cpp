@@ -1,7 +1,9 @@
 #include "MeetSe2Preview.h"
 #include "V4l2Backend.h"
 
+#include <QBuffer>
 #include <QDebug>
+#include <QImageReader>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QMutexLocker>
@@ -13,6 +15,7 @@
 #include <linux/videodev2.h>
 #include <sys/ioctl.h>
 #include <utility>
+#include <system_error>
 
 namespace {
 
@@ -28,9 +31,21 @@ constexpr int kMaxFrameBytes = 4 * 1024 * 1024;
 constexpr int kFrameTimeoutMs = 6000;
 using StreamControl = std::array<unsigned char, 26>;
 
+QImage decodeFrame(QByteArray &frame, const QSize &expected)
+{
+    QBuffer buffer(&frame);
+    if (!buffer.open(QIODevice::ReadOnly))
+        return {};
+    QImageReader reader(&buffer, "JPEG");
+    reader.setAutoDetectImageFormat(false);
+    if (reader.size() != expected)
+        return {};
+    return reader.read();
+}
+
 QString usbError()
 {
-    return QString::fromLocal8Bit(std::strerror(errno));
+    return QString::fromStdString(std::generic_category().message(errno));
 }
 
 bool is100Fps(const StreamControl &control)
@@ -39,14 +54,14 @@ bool is100Fps(const StreamControl &control)
            qFromLittleEndian<quint32>(control.data() + 4) == kInterval100Fps;
 }
 
-bool streamControl(int fd, unsigned request, unsigned selector, StreamControl &control)
+bool streamControl(int fd, quint8 request, quint16 selector, StreamControl &control)
 {
     usbdevfs_ctrltransfer transfer{};
     transfer.bRequestType = request == kSetCur ? 0x21 : 0xa1;
     transfer.bRequest = request;
     transfer.wValue = selector;
     transfer.wIndex = kStreamInterface;
-    transfer.wLength = control.size();
+    transfer.wLength = static_cast<quint16>(control.size());
     transfer.timeout = 1000;
     transfer.data = control.data();
     return ioctl(fd, USBDEVFS_CONTROL, &transfer) == static_cast<int>(control.size());
@@ -181,7 +196,7 @@ QString MeetSe2Preview::capture()
         // A recent HDR or stream change can leave the probe temporarily unavailable.
         msleep(100);
     }
-    candidate[0] |= 1; // Host is requesting a fixed frame interval.
+    candidate[0] |= 1u; // Host is requesting a fixed frame interval.
     candidate[3] = m_mode.frameIndex;
     const quint32 interval = 10000000u / m_mode.fps;
     qToLittleEndian(interval, candidate.data() + 4);
@@ -200,7 +215,7 @@ QString MeetSe2Preview::capture()
     QByteArray payload(payloadSize, Qt::Uninitialized);
     QByteArray frame;
     frame.reserve(kMaxFrameBytes);
-    int frameId = -1;
+    unsigned frameId = 2; // Neither valid frame ID bit.
     bool discardFrame = false;
     usbdevfs_bulktransfer transfer{kStreamEndpoint, payloadSize, 250, payload.data()};
     QElapsedTimer frameTimer;
@@ -222,21 +237,21 @@ QString MeetSe2Preview::capture()
 
         const auto headerSize = static_cast<unsigned char>(payload[0]);
         const auto flags = static_cast<unsigned char>(payload[1]);
-        if ((flags & 1) != frameId) {
-            frameId = flags & 1;
+        if ((flags & 1u) != frameId) {
+            frameId = flags & 1u;
             frame.clear();
             discardFrame = false;
         }
-        if (headerSize < 2 || headerSize > size || (flags & 0x40) ||
+        if (headerSize < 2 || headerSize > size || (flags & 0x40u) ||
             frame.size() + size - headerSize > kMaxFrameBytes)
             discardFrame = true;
         if (!discardFrame)
             frame.append(payload.constData() + headerSize, size - headerSize);
-        if ((flags & 2) == 0)
+        if ((flags & 2u) == 0)
             continue;
 
         if (!discardFrame && !frame.isEmpty()) {
-            QImage image = QImage::fromData(frame, "JPEG");
+            QImage image = decodeFrame(frame, m_mode.size);
             if (image.size() == m_mode.size) {
                 frameTimer.restart();
                 if (m_frameHandler) {

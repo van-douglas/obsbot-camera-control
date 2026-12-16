@@ -154,7 +154,7 @@ private:
         MeetSe2Preview capture(QString::fromStdString(device), QString::fromStdString(address), *m_mode,
             [this, reconnecting, &receivedVideo](const QImage &image) {
                 auto rgba = image.convertToFormat(QImage::Format_RGBA8888);
-                if (rgba.isNull())
+                if (rgba.isNull() || rgba.bytesPerLine() <= 0 || rgba.bytesPerLine() > UINT32_MAX)
                     return;
                 if (reconnecting && !receivedVideo)
                     blog(LOG_INFO, "[Meet SE 2] Camera reconnected");
@@ -162,9 +162,9 @@ private:
                 obs_source_frame frame{};
                 frame.format = VIDEO_FORMAT_RGBA;
                 frame.full_range = true;
-                frame.width = rgba.width();
-                frame.height = rgba.height();
-                frame.linesize[0] = rgba.bytesPerLine();
+                frame.width = static_cast<uint32_t>(rgba.width());
+                frame.height = static_cast<uint32_t>(rgba.height());
+                frame.linesize[0] = static_cast<uint32_t>(rgba.bytesPerLine());
                 frame.data[0] = rgba.bits();
                 frame.timestamp = os_gettime_ns();
                 obs_source_output_video(m_source, &frame);

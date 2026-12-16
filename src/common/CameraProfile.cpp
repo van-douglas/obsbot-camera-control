@@ -130,7 +130,7 @@ void CameraProfile::standardImage()
         if (!menu.empty()) {
             for (int item : camera.queryMenuValues(id))
                 if (item >= 0 && size_t(item) < menu.size())
-                    feature.choices.emplace_back(item, menu[item]);
+                    feature.choices.emplace_back(item, menu[size_t(item)]);
             if (feature.choices.empty())
                 features.pop_back();
         }

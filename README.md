@@ -29,7 +29,7 @@ Use the sidebar button in the header to show or hide the controls.
 - **Framing** controls auto framing, gestures, mirror, zoom, pan and tilt.
 - **Image** covers focus, exposure, HDR, anti-flicker, white balance and picture adjustments.
 - **Audio** controls microphone availability, noise reduction, distance and automatic gain.
-- **Device** shows firmware and controls the status light, orientation, high-resolution mode, sleep background and timer. Changing high-resolution mode or microphone availability prompts for a camera restart.
+- **Device** shows firmware and controls the status light, orientation, high-resolution mode, sleep background and timer. Changing high-resolution mode or microphone availability prompts for a camera restart. Custom sleep backgrounds support PNG and JPEG files up to 16 MiB, 48 megapixels and 16,384 pixels per side.
 
 The preview menu lists discrete MJPEG and YUYV modes, including fractional frame rates. On the Meet SE 2, use the rotation lock to hold the current preview orientation. The snapshot button saves a private PNG in the OBSBOT folder under Pictures. Older snapshots keep their existing permissions. Use the eye button in the header to hide the preview and keep the controls in a compact window. Click it again to restore the preview. The app remembers this layout. Hiding the preview releases the stream unless virtual webcam output is active. **Stop Preview** stops both.
 

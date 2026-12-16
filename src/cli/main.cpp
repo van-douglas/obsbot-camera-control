@@ -69,7 +69,7 @@ bool adjust(const CameraProfile &profile, const std::string &key, int direction)
     if (!value)
         return false;
     const auto next = int64_t(*value) + direction * int64_t(field->step);
-    return setValue(profile, key, std::clamp<int64_t>(next, field->min, field->max));
+    return setValue(profile, key, static_cast<int>(std::clamp<int64_t>(next, field->min, field->max)));
 }
 
 bool command(CameraProfile &profile, const std::string &input)
@@ -156,14 +156,17 @@ int main(int argc, char **argv)
             std::cerr << usage;
             return 2;
         }
-        if (arg == "--preset" && i + 1 < argc && parseNumber(argv[++i], slot) && slot >= 1 && slot <= 3)
-            action = arg;
-        else if (arg == "--list" || arg == "--status" || arg == "-i" || arg == "--interactive")
-            action = arg;
-        else {
+        if (arg == "--preset") {
+            ++i;
+            if (i >= argc || !parseNumber(argv[i], slot) || slot < 1 || slot > 3) {
+                std::cerr << usage;
+                return 2;
+            }
+        } else if (arg != "--list" && arg != "--status" && arg != "-i" && arg != "--interactive") {
             std::cerr << usage;
             return 2;
         }
+        action = arg;
     }
 
     auto devices = CameraDiscovery().scan();

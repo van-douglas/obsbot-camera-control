@@ -1,7 +1,5 @@
 #include "CameraProfile.h"
-#include <array>
 #include <chrono>
-#include <cstdio>
 
 namespace {
 
@@ -130,10 +128,9 @@ void MeetSe2Profile::audio()
 
 void MeetSe2Profile::device()
 {
-    const auto firmware = camera.getMeetSe2FirmwareVersion();
-    std::array<int, 4> version{};
-    const bool recent = std::sscanf(firmware.c_str(), "%d.%d.%d.%d", &version[0], &version[1],
-                                    &version[2], &version[3]) == 4 && version >= std::array<int, 4>{1, 4, 13, 1};
+    // The major version occupies the most significant byte.
+    const auto version = camera.getMeetSe2FirmwareVersion();
+    const bool recent = version >= 0x01040d01u; // 1.4.13.1 enables high resolution and custom backgrounds.
     m_highResolution = recent ? camera.getMeetSe2HighResolutionMode() : std::nullopt;
     m_orientation = camera.getMeetSe2AutoOrientation();
     group("Device", "Camera");
@@ -165,7 +162,10 @@ void MeetSe2Profile::device()
         return true;
     }, Storage::Setting).max = wide ? V4l2Backend::kMeetSe2AutoSleepLimit : V4l2Backend::kMeetSe2LegacyAutoSleepLimit;
     group("Device", name().c_str());
-    add("firmware", "Firmware", Kind::Info, {}, {}, Storage::Transient).description = firmware.empty() ? "Unknown" : firmware;
+    auto &firmware = add("firmware", "Firmware", Kind::Info, {}, {}, Storage::Transient);
+    firmware.description = version ? std::to_string(*version >> 24u) + '.' +
+        std::to_string((*version >> 16u) & 0xffu) + '.' + std::to_string((*version >> 8u) & 0xffu) + '.' +
+        std::to_string(*version & 0xffu) : "Unknown";
     add("path", "Video Device", Kind::Info, {}, {}, Storage::Transient).description = camera.devicePath();
 }
 

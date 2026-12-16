@@ -125,13 +125,13 @@ void CameraControls::render(CameraFeature &feature)
         });
         m_readers.push_back([row, &feature] {
             const auto current = feature.read();
-            auto *model = GTK_STRING_LIST(adw_combo_row_get_model(ADW_COMBO_ROW(row)));
+            auto *choices = GTK_STRING_LIST(adw_combo_row_get_model(ADW_COMBO_ROW(row)));
             guint selected = GTK_INVALID_LIST_POSITION;
             for (guint i = 0; i < feature.choices.size(); ++i) {
                 const auto &[value, label] = feature.choices[i];
-                if (label != gtk_string_list_get_string(model, i)) {
+                if (label != gtk_string_list_get_string(choices, i)) {
                     const char *labels[] = {label.c_str(), nullptr};
-                    gtk_string_list_splice(model, i, 1, labels);
+                    gtk_string_list_splice(choices, i, 1, labels);
                 }
                 if (value == current)
                     selected = i;
@@ -142,9 +142,9 @@ void CameraControls::render(CameraFeature &feature)
         const double unit = feature.divisor;
         const int digits = unit == 100 ? 2 : unit == 10 ? 1 : 0;
         auto *adjustment = gtk_adjustment_new(feature.min / unit, feature.min / unit, feature.max / unit,
-                                               feature.step / unit, feature.step * feature.pageSteps / unit, 0);
+                                               feature.step / unit, feature.step / unit * feature.pageSteps, 0);
         if ((int64_t(feature.max) - feature.min) / feature.step > 500 || digits) {
-            row = adw_spin_row_new(adjustment, feature.step / unit, digits);
+            row = adw_spin_row_new(adjustment, feature.step / unit, static_cast<guint>(digits));
         } else {
             row = adw_action_row_new();
             auto *scale = gtk_scale_new(GTK_ORIENTATION_HORIZONTAL, adjustment);
@@ -158,8 +158,10 @@ void CameraControls::render(CameraFeature &feature)
         }
         connectAction(adjustment, "value-changed", [this, adjustment, unit, &feature] {
             const double raw = gtk_adjustment_get_value(adjustment) * unit;
-            const int steps = std::lround((raw - feature.min) / feature.step);
-            change(feature, feature.min + steps * feature.step);
+            const auto steps = std::llround((raw - feature.min) / feature.step);
+            const auto value = feature.min + steps * feature.step;
+            if (value >= feature.min && value <= feature.max)
+                change(feature, static_cast<int>(value));
             if (!m_updating && m_camera && !m_address.empty()) {
                 m_updating = true;
                 if (const auto current = feature.read())
@@ -182,7 +184,8 @@ void CameraControls::duration(CameraFeature &feature)
     auto *enabled = ADW_SWITCH_ROW(adw_switch_row_new());
     add(GTK_WIDGET(enabled), feature.title.c_str());
     const int limit = feature.max;
-    auto *hours = ADW_SPIN_ROW(adw_spin_row_new_with_range(0, limit / 3600, 1));
+    const int wholeHours = limit / 3600;
+    auto *hours = ADW_SPIN_ROW(adw_spin_row_new_with_range(0, wholeHours, 1));
     auto *minutes = ADW_SPIN_ROW(adw_spin_row_new_with_range(0, 59, 1));
     auto *seconds = ADW_SPIN_ROW(adw_spin_row_new_with_range(0, 59, 1));
     add(GTK_WIDGET(hours), "Hours");
@@ -198,7 +201,7 @@ void CameraControls::duration(CameraFeature &feature)
         onChange(GTK_WIDGET(row), "notify::value", save);
     m_readers.push_back([&feature, enabled, hours, minutes, seconds, limit] {
         const int stored = feature.read().value_or(0);
-        const int total = std::clamp<int64_t>(std::abs(int64_t(stored)), 1, limit);
+        const int total = static_cast<int>(std::clamp<int64_t>(std::abs(int64_t(stored)), 1, limit));
         const int h = total / 3600;
         const int m = total / 60 % 60;
         adw_switch_row_set_active(enabled, stored > 0);
@@ -369,9 +372,9 @@ void CameraControls::renamePreset(int slot)
             notify("Could not rename preset");
         updatePresets();
     });
-    g_signal_connect_data(dialog, "response", G_CALLBACK(+[](AdwAlertDialog *, const char *response, Action *action) {
+    g_signal_connect_data(dialog, "response", G_CALLBACK(+[](AdwAlertDialog *, const char *response, Action *callback) {
         if (g_str_equal(response, "rename"))
-            (*action)();
+            (*callback)();
     }), action, [](gpointer data, GClosure *) { delete static_cast<Action *>(data); }, G_CONNECT_DEFAULT);
     adw_dialog_present(ADW_DIALOG(dialog), m_menu);
 }

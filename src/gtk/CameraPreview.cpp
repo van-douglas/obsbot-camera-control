@@ -4,7 +4,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <cstring>
-#include <cstdio>
+#include <charconv>
+#include <climits>
 #include <numeric>
 #include <linux/videodev2.h>
 #include <sys/ioctl.h>
@@ -20,14 +21,15 @@ std::string CameraPreview::Format::label() const
 std::vector<CameraPreview::Format> CameraPreview::formats(const std::string &device)
 {
     std::vector<Format> result;
-    const int fd = open(device.c_str(), O_RDWR | O_NONBLOCK);
+    const int fd = open(device.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return result;
     for (auto pixelFormat : {V4L2_PIX_FMT_MJPEG, V4L2_PIX_FMT_YUYV}) {
         v4l2_frmsizeenum size{};
         size.pixel_format = pixelFormat;
         for (; ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &size) == 0; ++size.index) {
-            if (size.type != V4L2_FRMSIZE_TYPE_DISCRETE)
+            if (size.type != V4L2_FRMSIZE_TYPE_DISCRETE || !size.discrete.width || !size.discrete.height ||
+                size.discrete.width > INT_MAX || size.discrete.height > INT_MAX)
                 continue;
             v4l2_frmivalenum interval{};
             interval.pixel_format = size.pixel_format;
@@ -38,6 +40,8 @@ std::vector<CameraPreview::Format> CameraPreview::formats(const std::string &dev
                 if (interval.type != V4L2_FRMIVAL_TYPE_DISCRETE || !rate.numerator || !rate.denominator)
                     continue;
                 const auto divisor = std::gcd(rate.denominator, rate.numerator);
+                if (rate.denominator / divisor > INT_MAX || rate.numerator / divisor > INT_MAX)
+                    continue;
                 result.push_back({interval.width, interval.height, rate.denominator / divisor,
                                   rate.numerator / divisor, pixelFormat == V4L2_PIX_FMT_YUYV});
             }
@@ -58,6 +62,36 @@ void CameraPreview::setRotation(int degrees)
 }
 
 namespace {
+
+GBytes *copySnapshotPixels(const GstVideoFrame &frame)
+{
+    const auto &info = frame.info;
+    const auto &map = frame.map[0];
+    const auto *plane = static_cast<const guint8 *>(frame.data[0]);
+    const auto stride = info.stride[0];
+    if (!info.finfo || GST_VIDEO_INFO_FORMAT(&info) != GST_VIDEO_FORMAT_BGRA ||
+        !plane || !map.data || info.width <= 0 || info.height <= 0 || stride <= 0)
+        return nullptr;
+
+    const gsize pitch = static_cast<gsize>(stride);
+    const gsize height = static_cast<gsize>(info.height);
+    gsize rowBytes;
+    if (!g_size_checked_mul(&rowBytes, static_cast<gsize>(info.width), 4) || rowBytes > pitch)
+        return nullptr;
+
+    // Plane offsets and padding belong to the map. The final row may have no padding.
+    const auto offset = reinterpret_cast<uintptr_t>(plane) - reinterpret_cast<uintptr_t>(map.data);
+    if (offset > map.size || rowBytes > map.size - offset ||
+        height - 1 > (map.size - offset - rowBytes) / pitch)
+        return nullptr;
+
+    auto *pixels = static_cast<guint8 *>(g_try_malloc_n(height, rowBytes));
+    if (!pixels)
+        return nullptr;
+    for (gsize row = 0; row < height; ++row)
+        std::memcpy(pixels + row * rowBytes, plane + row * pitch, rowBytes);
+    return g_bytes_new_take(pixels, height * rowBytes);
+}
 
 bool savePrivateSnapshot(GdkTexture *texture, const char *path)
 {
@@ -93,15 +127,20 @@ bool CameraPreview::snapshot(const char *path) const
     g_autoptr(GstSample) sample = nullptr;
     g_object_get(sink, "last-sample", &sample, nullptr);
     GstVideoInfo info{};
-    GstVideoFrame frame{};
-    if (!sample || !gst_video_info_from_caps(&info, gst_sample_get_caps(sample)) ||
+    GstVideoFrame frame;
+    if (!sample || !gst_sample_get_caps(sample) || !gst_sample_get_buffer(sample) ||
+        !gst_video_info_from_caps(&info, gst_sample_get_caps(sample)) ||
         !gst_video_frame_map(&frame, &info, gst_sample_get_buffer(sample), GST_MAP_READ))
         return false;
-    const auto stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
-    g_autoptr(GBytes) pixels = g_bytes_new(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0), stride * info.height);
+    const int width = frame.info.width;
+    const int height = frame.info.height;
+    g_autoptr(GBytes) pixels = copySnapshotPixels(frame);
     gst_video_frame_unmap(&frame);
-    g_autoptr(GdkTexture) texture = gdk_memory_texture_new(info.width, info.height, GDK_MEMORY_B8G8R8A8, pixels, stride);
-    return savePrivateSnapshot(texture, path);
+    if (!pixels)
+        return false;
+    g_autoptr(GdkTexture) texture = gdk_memory_texture_new(width, height, GDK_MEMORY_B8G8R8A8,
+                                                          pixels, static_cast<gsize>(width) * 4);
+    return texture && savePrivateSnapshot(texture, path);
 }
 
 CameraPreview::~CameraPreview()
@@ -120,7 +159,8 @@ bool loopbackOutput(int fd)
 
 bool configureOutput(int fd, CameraPreview::Format format)
 {
-    if (fd < 0 || !loopbackOutput(fd))
+    if (fd < 0 || !loopbackOutput(fd) || !format.height || !format.width ||
+        format.width > UINT32_MAX / 2 / format.height)
         return false;
     v4l2_format output{};
     output.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
@@ -149,10 +189,14 @@ std::vector<int> CameraPreview::outputs()
     std::filesystem::directory_iterator devices("/sys/devices/virtual/video4linux", error);
     for (; !error && devices != std::filesystem::directory_iterator{}; devices.increment(error)) {
         const auto node = devices->path().filename().string();
-        int index;
-        if (std::sscanf(node.c_str(), "video%d", &index) != 1)
+        if (node.compare(0, 5, "video") != 0)
             continue;
-        const int fd = open(("/dev/" + node).c_str(), O_RDWR | O_NONBLOCK);
+        int index;
+        const auto *end = node.data() + node.size();
+        const auto resultCode = std::from_chars(node.data() + 5, end, index);
+        if (resultCode.ec != std::errc{} || resultCode.ptr != end || index < 0)
+            continue;
+        const int fd = open(("/dev/" + node).c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0)
             continue;
         if (loopbackOutput(fd))

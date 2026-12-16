@@ -138,7 +138,7 @@ public:
     };
 
     MeetSe2Controls getMeetSe2Controls() const;
-    std::string getMeetSe2FirmwareVersion() const;
+    std::optional<uint32_t> getMeetSe2FirmwareVersion() const;
     std::optional<bool> getMeetSe2HighResolutionMode() const;
     std::optional<bool> getMeetSe2AutoOrientation() const;
     static constexpr int kMeetSe2LegacyAutoSleepLimit = 32767;

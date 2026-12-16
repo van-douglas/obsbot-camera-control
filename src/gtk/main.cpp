@@ -2,13 +2,17 @@
 
 namespace {
 
+void deleteWindow(gpointer data)
+{
+    delete static_cast<CameraWindow *>(data);
+}
+
 void activate(GtkApplication *app, gpointer)
 {
     auto *window = gtk_application_get_active_window(app);
     if (!window) {
         window = GTK_WINDOW(adw_application_window_new(app));
-        g_object_set_data_full(G_OBJECT(window), "camera-window", new CameraWindow(window),
-            [](gpointer data) { delete static_cast<CameraWindow *>(data); });
+        g_object_set_data_full(G_OBJECT(window), "camera-window", new CameraWindow(window), deleteWindow);
     }
     gtk_window_present(window);
 }
