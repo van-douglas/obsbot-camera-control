@@ -31,11 +31,13 @@ Use the sidebar button in the header to show or hide the controls.
 - **Audio** controls microphone availability, noise reduction, distance and automatic gain.
 - **Device** shows firmware and controls the status light, orientation, high-resolution mode, sleep background and timer. Changing high-resolution mode or microphone availability prompts for a camera restart.
 
-The preview menu lists discrete MJPEG and YUYV modes, including fractional frame rates. On the Meet SE 2, use the rotation lock to hold the current preview orientation. The snapshot button saves a PNG in the OBSBOT folder under Pictures. Use the eye button in the header to hide the preview and keep the controls in a compact window. Click it again to restore the preview. The app remembers this layout. Hiding the preview releases the stream unless virtual webcam output is active. **Stop Preview** stops both.
+The preview menu lists discrete MJPEG and YUYV modes, including fractional frame rates. On the Meet SE 2, use the rotation lock to hold the current preview orientation. The snapshot button saves a private PNG in the OBSBOT folder under Pictures. Older snapshots keep their existing permissions. Use the eye button in the header to hide the preview and keep the controls in a compact window. Click it again to restore the preview. The app remembers this layout. Hiding the preview releases the stream unless virtual webcam output is active. **Stop Preview** stops both.
 
 **Device → Application → Release on Focus Loss** is on by default for all cameras. Switch away from the GTK window to release the physical video stream for Zoom or another app. Returning leaves the preview paused until you click **Start Preview**. You can still change camera settings during a call. Active virtual webcam output keeps running when the window loses focus. To use the physical camera directly in another app, stop virtual output first.
 
 ### Settings and presets
+
+The Meet SE 2 status light and microphone behavior during sleep are set directly on the selected camera. GTK and the CLI ignore older shared values for these controls when restoring settings.
 
 The GTK app saves changes in `~/.config/OBSBot-Control/settings.yaml`. Open **Presets** and use the save icon beside a slot to store or replace the current framing and active image controls. Click a saved slot to recall it. Use the pencil beside any slot to rename it without changing its values. Clear the name to restore the default label. The three slots are stored in `~/.config/OBSBot-Control/presets.yaml`. [Camera profiles and file format](docs/GTK-CAMERA-PROFILES.md)
 

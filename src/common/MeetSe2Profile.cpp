@@ -123,7 +123,7 @@ void MeetSe2Profile::audio()
           Kind::Choice).choices = {{0,"Close"}, {1,"Standard"}, {2,"Far"}};
     field("auto_gain", "Auto Gain", m_state.audioAutoGain, &V4l2Backend::setMeetSe2AudioAutoGain);
     field("sleep_microphone", "Keep Microphone On During Sleep", m_state.microphoneDuringSleep,
-          &V4l2Backend::setMeetSe2MicrophoneDuringSleep);
+          &V4l2Backend::setMeetSe2MicrophoneDuringSleep, Kind::Switch, Storage::Transient);
     for (size_t i = first; i < features.size(); ++i)
         features[i].enabled = [this] { return m_state.microphoneEnabled == true; };
 }
@@ -138,7 +138,7 @@ void MeetSe2Profile::device()
     m_orientation = camera.getMeetSe2AutoOrientation();
     group("Device", "Camera");
     field("light", "Status Light", m_state.statusLightLevel, &V4l2Backend::setMeetSe2StatusLightLevel,
-          Kind::Choice).choices = {{0,"Off"}, {1,"Low"}, {2,"Medium"}, {3,"High"}};
+          Kind::Choice, Storage::Transient).choices = {{0,"Off"}, {1,"Low"}, {2,"Medium"}, {3,"High"}};
     field("orientation", "Auto Orientation", m_orientation, &V4l2Backend::setMeetSe2AutoOrientation).description =
         "Correct upside-down video on the camera.";
     field("high_resolution", "High-Resolution Mode", m_highResolution, &V4l2Backend::setMeetSe2HighResolutionMode,

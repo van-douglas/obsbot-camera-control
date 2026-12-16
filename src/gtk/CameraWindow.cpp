@@ -244,7 +244,7 @@ void CameraWindow::snapshot()
     g_autoptr(GDateTime) now = g_date_time_new_now_local();
     g_autofree char *name = g_date_time_format(now, "OBSBOT-%Y%m%d-%H%M%S-%f.png");
     g_autofree char *path = g_build_filename(folder, name, nullptr);
-    if (g_mkdir_with_parents(folder, 0755) == 0 && m_preview.snapshot(path))
+    if (m_preview.snapshot(path))
         showToast("Snapshot saved to Pictures/OBSBOT");
     else
         showToast("Could not save the snapshot");

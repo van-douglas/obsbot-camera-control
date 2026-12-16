@@ -57,6 +57,6 @@ meet_se_2_1:
 
 - **Preset** includes a control in startup settings and the three user presets.
 - **Setting** saves an explicit change for reconnect and startup only.
-- **Transient** excludes the control from both. Use this for sleep, uploads and any command that restarts a device.
+- **Transient** excludes the control from both. Use this for sleep, uploads, restart commands and privacy controls that require an explicit choice on the selected camera. Model-wide settings must never restore the status light or the sleep microphone.
 
 Use unique keys within each model. The settings writer replaces the file atomically and preserves other sections. Edit files with the app closed. Invalid files are left untouched. Formatting and YAML comments are lost on the next successful save.

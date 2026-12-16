@@ -57,6 +57,34 @@ void CameraPreview::setRotation(int degrees)
     g_object_set(flip, "video-direction", direction, nullptr);
 }
 
+namespace {
+
+bool savePrivateSnapshot(GdkTexture *texture, const char *path)
+{
+    g_autofree char *folder = g_path_get_dirname(path);
+    if (g_mkdir_with_parents(folder, 0700) != 0)
+        return false;
+
+    g_autoptr(GBytes) png = gdk_texture_save_to_png_bytes(texture);
+    if (!png)
+        return false;
+
+    // Create exclusively, even in a snapshot folder from an older installation.
+    g_autoptr(GFile) file = g_file_new_for_path(path);
+    g_autoptr(GFileOutputStream) stream = g_file_create(file, G_FILE_CREATE_PRIVATE, nullptr, nullptr);
+    if (!stream)
+        return false;
+    gsize size = 0;
+    const auto *data = g_bytes_get_data(png, &size);
+    const bool written = g_output_stream_write_all(G_OUTPUT_STREAM(stream), data, size, nullptr, nullptr, nullptr);
+    if (g_output_stream_close(G_OUTPUT_STREAM(stream), nullptr, nullptr) && written)
+        return true;
+    g_file_delete(file, nullptr, nullptr);
+    return false;
+}
+
+} // namespace
+
 bool CameraPreview::snapshot(const char *path) const
 {
     if (!m_pipeline)
@@ -73,7 +101,7 @@ bool CameraPreview::snapshot(const char *path) const
     g_autoptr(GBytes) pixels = g_bytes_new(GST_VIDEO_FRAME_PLANE_DATA(&frame, 0), stride * info.height);
     gst_video_frame_unmap(&frame);
     g_autoptr(GdkTexture) texture = gdk_memory_texture_new(info.width, info.height, GDK_MEMORY_B8G8R8A8, pixels, stride);
-    return gdk_texture_save_to_png(texture, path);
+    return savePrivateSnapshot(texture, path);
 }
 
 CameraPreview::~CameraPreview()
