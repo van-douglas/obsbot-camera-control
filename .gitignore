@@ -26,6 +26,26 @@ CMakeFiles/
 cmake_install.cmake
 install_manifest.txt
 Makefile
+/Testing/
+/CTestTestfile.cmake
+/DartConfiguration.tcl
+/compile_commands.json
+
+# Code coverage
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+
+# Crash dumps
+/core
+/core.[0-9]*
+
+# Local environment and credentials
+.env
+.env.local
+.aws/
 
 # Config files (user-specific)
 *.conf
@@ -43,5 +63,8 @@ Makefile
 # Logs
 *.log
 
-# make package dry run
+# Arch Linux package artifacts
+/*.pkg.tar.*
+/*.src.tar.*
+/pkg/
 /pkgbuild-check/

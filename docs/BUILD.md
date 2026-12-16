@@ -34,13 +34,25 @@ cmake --install build-release --prefix "$PWD/build-release/stage"
 
 ## Regression tests
 
-The settings test runs in a temporary home directory without a webcam. It is disabled by default and excluded from installation.
+The settings and simulated camera tests run in temporary home directories. They need no webcam, display server, USB permissions or loopback module. Both CI jobs enable them. They are disabled by default and excluded from installation.
 
 ```bash
 cmake -S . -B build-test -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build-test --target settings-test
+cmake --build build-test --target settings-test camera-test
 (cd build-test && ctest --output-on-failure)
 ```
+
+Run just the camera scenarios with `(cd build-test && ctest -R '^camera-' --output-on-failure)`. To run a single case, use its name, for example `(cd build-test && ctest -R '^camera-meet-se2$' -V)`.
+
+| Scenario | Coverage |
+|---|---|
+| camera-discovery | Node filtering, cached probes, model ordering, identical cameras, replacement and reconnect on another device node |
+| camera-controls | Capability filtering, ranges, automatic and manual focus, failed reads and writes |
+| camera-meet2 | Mirror and microphone gain, preset scope, ignored commands and invalid status |
+| camera-meet-se2 | HDR frame rate limit, mirror, orientation, framing, privacy and restart settings |
+| camera-cli | No camera, ambiguous selection, read-only status, targeted settings and preset recall |
+
+The simulator exercises the shared profile layer and CLI. GTK widgets, actual video streaming, timing and hardware compatibility still require separate tests. See [adding a simulated camera](GTK-CAMERA-PROFILES.md#adding-a-simulated-camera).
 
 ## CLI only
 

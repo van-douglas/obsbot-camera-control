@@ -1,3 +1,4 @@
+#include "VideoSystem.h"
 #include "V4l2Backend.h"
 #include <fcntl.h>
 #include <unistd.h>
@@ -259,13 +260,13 @@ std::string V4l2Backend::findCaptureDevice(CaptureDeviceType type, const std::st
 {
     namespace fs = std::filesystem;
     std::error_code error;
-    fs::directory_iterator it("/sys/class/video4linux", error);
+    fs::directory_iterator it(VideoSystem::sysfsDirectory(), error);
     for (; !error && it != fs::directory_iterator{}; it.increment(error)) {
         const auto name = it->path().filename().string();
         if (name.compare(0, 5, "video") != 0)
             continue;
 
-        const std::string path = "/dev/" + name;
+        const std::string path = VideoSystem::devicePath(name);
         if (type == CaptureDeviceType::MeetSe2) {
             const auto port = meetSe2UsbPort(path);
             if (port.empty() || (!meetSe2Port.empty() && port != meetSe2Port))
@@ -276,7 +277,7 @@ std::string V4l2Backend::findCaptureDevice(CaptureDeviceType type, const std::st
             continue;
 
         struct v4l2_capability cap{};
-        if (ioctl(fd, VIDIOC_QUERYCAP, &cap) == 0) {
+        if (VideoSystem::request(fd, &cap, VIDIOC_QUERYCAP) == 0) {
             std::string card(reinterpret_cast<const char *>(cap.card));
             bool isVideoCapture = (cap.device_caps & V4L2_CAP_VIDEO_CAPTURE) != 0;
             if (isVideoCapture && (type == CaptureDeviceType::MeetSe2 || card.find("OBSBOT") != std::string::npos) &&
@@ -299,7 +300,7 @@ std::string V4l2Backend::meetSe2UsbPort(const std::string &devicePath)
     if (error || device.compare(0, 5, "video") != 0)
         return {};
 
-    const auto usbPath = fs::canonical(fs::path("/sys/class/video4linux") / device / "device" / "..", error);
+    const auto usbPath = fs::canonical(fs::path(VideoSystem::sysfsDirectory()) / device / "device" / "..", error);
     if (error)
         return {};
     std::string vendor, product;
@@ -784,7 +785,7 @@ std::string V4l2Backend::cardName() const
         return {};
     struct v4l2_capability cap{};
     std::string name;
-    if (ioctl(fd, VIDIOC_QUERYCAP, &cap) == 0)
+    if (VideoSystem::request(fd, &cap, VIDIOC_QUERYCAP) == 0)
         name = reinterpret_cast<const char *>(cap.card);
     ::close(fd);
     return name;
@@ -802,7 +803,7 @@ std::optional<int> V4l2Backend::getControlValue(uint32_t id)
         return std::nullopt;
     struct v4l2_control ctrl{};
     ctrl.id = id;
-    const bool ok = ioctl(fd, VIDIOC_G_CTRL, &ctrl) == 0;
+    const bool ok = VideoSystem::request(fd, &ctrl, VIDIOC_G_CTRL) == 0;
     ::close(fd);
     return ok ? std::optional<int>(ctrl.value) : std::nullopt;
 }
@@ -815,7 +816,7 @@ bool V4l2Backend::setControl(ControlId control, int value)
     struct v4l2_control ctrl{};
     ctrl.id = control.id;
     ctrl.value = value;
-    bool ok = ioctl(fd, VIDIOC_S_CTRL, &ctrl) == 0;
+    bool ok = VideoSystem::request(fd, &ctrl, VIDIOC_S_CTRL) == 0;
     ::close(fd);
     return ok;
 }
@@ -829,7 +830,7 @@ V4l2Backend::ControlRange V4l2Backend::queryRange(uint32_t id)
 
     struct v4l2_queryctrl qctrl{};
     qctrl.id = id;
-    if (ioctl(fd, VIDIOC_QUERYCTRL, &qctrl) == 0) {
+    if (VideoSystem::request(fd, &qctrl, VIDIOC_QUERYCTRL) == 0) {
         range.min = qctrl.minimum;
         range.max = qctrl.maximum;
         range.step = qctrl.step <= 0 ? 1 : qctrl.step;
@@ -850,13 +851,13 @@ std::vector<int> V4l2Backend::queryMenuValues(uint32_t id)
 
     v4l2_queryctrl control{};
     control.id = id;
-    if (ioctl(fd, VIDIOC_QUERYCTRL, &control) == 0 && control.type == V4L2_CTRL_TYPE_MENU &&
+    if (VideoSystem::request(fd, &control, VIDIOC_QUERYCTRL) == 0 && control.type == V4L2_CTRL_TYPE_MENU &&
         control.minimum >= 0 && (control.flags & unavailableFlags) == 0) {
         for (int64_t index = control.minimum; index <= control.maximum; ++index) {
             v4l2_querymenu item{};
             item.id = id;
             item.index = static_cast<uint32_t>(index);
-            if (ioctl(fd, VIDIOC_QUERYMENU, &item) == 0)
+            if (VideoSystem::request(fd, &item, VIDIOC_QUERYMENU) == 0)
                 values.push_back(static_cast<int>(index));
         }
     }
@@ -899,7 +900,7 @@ bool V4l2Backend::queryWhiteBalanceChannels(unsigned long request, WhiteBalanceC
     controls.which = V4L2_CTRL_WHICH_CUR_VAL;
     controls.count = values.size();
     controls.controls = values.data();
-    const bool ok = ioctl(fd, request, &controls) == 0;
+    const bool ok = VideoSystem::request(fd, &controls, request) == 0;
     ::close(fd);
 
     if (ok)

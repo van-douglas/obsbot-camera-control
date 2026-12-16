@@ -64,3 +64,14 @@ Use unique keys within each model. The settings writer replaces the file atomica
 ## File limits
 
 Settings and presets must be regular YAML files up to 1 MiB each. Each mapping allows 256 entries, including the optional preset name. Identifiers are limited to 128 bytes and preset names to 1,024 UTF-8 bytes. If a file exceeds these limits, the application skips its contents and leaves the file untouched.
+
+## Adding a simulated camera
+
+The [camera tests](../tests/CameraTest.cpp) use the production discovery, profile, settings and CLI code. CMake links [SimulatedCamera.cpp](../tests/SimulatedCamera.cpp) in place of the Linux [VideoSystem](../src/common/VideoSystem.cpp) implementation. Each CTest scenario runs in a separate process with a temporary directory containing synthetic sysfs entries and regular files for video nodes.
+
+1. Call `SimulatedCamera::connect(node, port, model)` and set the advertised controls or status bytes before scanning. Use a second node and a different port to represent another camera.
+2. Exercise the profile through `CameraDiscovery`, `openCamera` and `discover()`. Check both the reported value and the simulated device state. Use `failReads`, `failWrites`, or `ignoreWrites` for error paths.
+3. Call `disconnect()` to remove a node. Scan again after reconnecting. Check that stale device addresses are rejected.
+4. When adding a protocol response, use independently verified wire values. Unsupported requests should fail. Register a new scenario in the test dispatch table and the CMake scenario list, then run the [regression suite](BUILD.md#regression-tests).
+
+The simulation covers selected V4L2 controls and UVC status and byte commands. A passing simulation alone cannot verify an experimental hardware command.

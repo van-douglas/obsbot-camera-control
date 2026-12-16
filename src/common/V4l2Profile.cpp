@@ -1,3 +1,4 @@
+#include "VideoSystem.h"
 #include "CameraProfile.h"
 #include "ObsbotUvc.h"
 #include <algorithm>
@@ -5,7 +6,6 @@
 #include <fstream>
 #include <fcntl.h>
 #include <glib.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -14,18 +14,10 @@ namespace fs = std::filesystem;
 using Kind = CameraFeature::Kind;
 using Storage = CameraFeature::Storage;
 
-std::string nodeAddress(const std::string &path)
-{
-    struct stat info{};
-    if (stat(path.c_str(), &info) || !S_ISCHR(info.st_mode))
-        return {};
-    return path + ":" + std::to_string(info.st_ino);
-}
-
 std::optional<CameraDevice> probe(int fd, const std::string &path, const std::string &address)
 {
     v4l2_capability cap{};
-    const int result = ioctl(fd, VIDIOC_QUERYCAP, &cap);
+    const int result = VideoSystem::request(fd, &cap, VIDIOC_QUERYCAP);
     constexpr uint32_t outputFlags = V4L2_CAP_VIDEO_OUTPUT | V4L2_CAP_VIDEO_M2M;
     const auto flags = (cap.capabilities & V4L2_CAP_DEVICE_CAPS) ? cap.device_caps : cap.capabilities;
     const std::string driver(reinterpret_cast<char *>(cap.driver));
@@ -33,7 +25,7 @@ std::optional<CameraDevice> probe(int fd, const std::string &path, const std::st
         (flags & outputFlags) || driver == "v4l2 loopback")
         return {};
 
-    const auto node = fs::path("/sys/class/video4linux") / fs::path(path).filename();
+    const auto node = fs::path(VideoSystem::sysfsDirectory()) / fs::path(path).filename();
     std::error_code error;
     const auto parent = fs::canonical(node / "device", error);
     if (error)
@@ -70,7 +62,7 @@ public:
     V4l2Profile(V4l2Backend &camera, const CameraDevice &device) : CameraProfile(camera), m_device(device) {}
     std::string id() const override { return m_device.model; }
     std::string name() const override { return m_device.name; }
-    std::string address() const override { return nodeAddress(m_device.path); }
+    std::string address() const override { return VideoSystem::nodeAddress(m_device.path); }
     std::string port() const override { return m_device.port; }
 
     void discover() override
@@ -169,13 +161,13 @@ std::vector<CameraDevice> CameraDiscovery::scan()
     // Cache metadata and output nodes too, so polling never reopens them.
     decltype(m_nodes) nodes;
     std::error_code error;
-    fs::directory_iterator it("/sys/class/video4linux", error);
+    fs::directory_iterator it(VideoSystem::sysfsDirectory(), error);
     for (; !error && it != fs::directory_iterator(); it.increment(error)) {
         const auto node = it->path().filename().string();
         if (node.compare(0, 5, "video") != 0)
             continue;
-        const auto path = "/dev/" + node;
-        const auto address = nodeAddress(path);
+        const auto path = VideoSystem::devicePath(node);
+        const auto address = VideoSystem::nodeAddress(path);
         if (address.empty())
             continue;
         const auto known = m_nodes.find(address);
@@ -201,7 +193,7 @@ std::vector<CameraDevice> CameraDiscovery::scan()
 
 std::unique_ptr<CameraProfile> openCamera(V4l2Backend &camera, const CameraDevice &device)
 {
-    if (nodeAddress(device.path) != device.address || !camera.open(device.path))
+    if (VideoSystem::nodeAddress(device.path) != device.address || !camera.open(device.path))
         return {};
     if (device.model == "meet_se_2")
         return makeMeetSe2Profile(camera);

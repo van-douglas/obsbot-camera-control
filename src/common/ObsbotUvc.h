@@ -1,6 +1,7 @@
 #ifndef OBSBOT_UVC_H
 #define OBSBOT_UVC_H
 
+#include "VideoSystem.h"
 #include <array>
 #include <cstdint>
 #include <linux/usb/video.h>
@@ -24,7 +25,7 @@ enum class Opcode : uint8_t {
 inline bool query(int fd, Request request, Payload &data, uint8_t selector = 6)
 {
     uvc_xu_control_query query{2, selector, static_cast<uint8_t>(request), static_cast<uint16_t>(data.size()), data.data()};
-    return ioctl(fd, UVCIOC_CTRL_QUERY, &query) == 0;
+    return VideoSystem::request(fd, &query, UVCIOC_CTRL_QUERY) == 0;
 }
 
 inline bool readStatus(int fd, Payload &status, uint8_t length)
