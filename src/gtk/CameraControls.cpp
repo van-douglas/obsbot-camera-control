@@ -74,10 +74,10 @@ void CameraControls::change(CameraFeature &feature, int value)
 void CameraControls::refresh(bool all)
 {
     m_updating = true;
-    for (auto &read : m_readers)
+    for (const auto &read : m_readers)
         read();
     if (all) {
-        for (auto &read : m_numericReaders)
+        for (const auto &read : m_numericReaders)
             read();
     }
     m_updating = false;

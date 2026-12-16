@@ -43,7 +43,8 @@ std::optional<CameraDevice> probe(int fd, const std::string &path, const std::st
     std::ifstream(usb / "idVendor") >> vendor;
     std::ifstream(usb / "idProduct") >> product;
     std::string name(reinterpret_cast<char *>(cap.card));
-    name = name.substr(0, name.find(':'));
+    if (const auto colon = name.find(':'); colon != std::string::npos)
+        name.resize(colon);
     std::string model, port;
     if (!vendor.empty() && !product.empty()) {
         model = "v4l2_" + vendor + "_" + product;

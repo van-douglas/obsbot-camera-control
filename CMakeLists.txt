@@ -7,6 +7,18 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin" CACHE PATH "Applica
 option(OBSBOT_BUILD_GTK_GUI "Build the GNOME camera controls" ON)
 option(OBSBOT_BUILD_OBS_SOURCE "Build the Meet SE 2 direct USB source for OBS Studio" OFF)
 
+option(BUILD_TESTING "Build hardware-independent regression tests" OFF)
+include(CTest)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    include(CheckPIESupported)
+    check_pie_supported()
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    add_compile_options(-fstack-protector-strong -fstack-clash-protection
+        "$<$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>,$<CONFIG:MinSizeRel>>:-U_FORTIFY_SOURCE;-D_FORTIFY_SOURCE=3>")
+    add_link_options(-Wl,-z,relro,-z,now)
+endif()
+
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PROFILE_DEPS REQUIRED IMPORTED_TARGET glib-2.0 yaml-0.1)
@@ -23,6 +35,14 @@ add_library(obsbot-profiles STATIC
     src/common/Settings.cpp
 )
 target_link_libraries(obsbot-profiles PUBLIC obsbot-v4l2 PRIVATE PkgConfig::PROFILE_DEPS)
+
+if(BUILD_TESTING)
+    add_executable(settings-test tests/SettingsTest.cpp)
+    set_target_properties(settings-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tests")
+    target_link_libraries(settings-test PRIVATE obsbot-profiles PkgConfig::PROFILE_DEPS)
+    add_test(NAME settings COMMAND settings-test)
+    set_tests_properties(settings PROPERTIES TIMEOUT 30)
+endif()
 
 add_executable(obsbot-cli src/cli/main.cpp)
 target_link_libraries(obsbot-cli PRIVATE obsbot-profiles)

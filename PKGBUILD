@@ -14,12 +14,14 @@ provides=('obsbot-control')
 install=obsbot-camera-control.install
 
 # Keep makepkg cleanup away from the checkout's own src directory.
+: "${startdir:?makepkg must set startdir}"
 if [[ $BUILDDIR -ef "$startdir" ]]; then
     BUILDDIR="$startdir/build-arch"
 fi
 
 # Build the local checkout. Keep CMake outputs in the makepkg build tree.
 build() {
+    : "${srcdir:?makepkg must set srcdir}"
     cmake -S "$startdir" -B "$srcdir/build" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$srcdir/build/bin"
@@ -27,8 +29,9 @@ build() {
 }
 
 package() {
+    : "${pkgdir:?makepkg must set pkgdir}" "${srcdir:?makepkg must set srcdir}"
     DESTDIR="$pkgdir" cmake --install "$srcdir/build"
-    cd "$startdir"
+    cd "$startdir" || return 1
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
     install -Dm644 resources/modprobe.d/obsbot-virtual-camera.conf \

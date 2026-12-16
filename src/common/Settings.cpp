@@ -5,6 +5,7 @@
 #include <memory>
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -33,7 +34,7 @@ bool validName(const std::string &name)
     return true;
 }
 
-bool readMapping(yaml_document_t &doc, yaml_node_t *node, std::map<std::string, yaml_node_t *> &items)
+bool readMapping(yaml_document_t &doc, const yaml_node_t *node, std::map<std::string, yaml_node_t *> &items)
 {
     if (!node || node->type != YAML_MAPPING_NODE)
         return false;
@@ -52,13 +53,13 @@ bool readMapping(yaml_document_t &doc, yaml_node_t *node, std::map<std::string, 
 } // namespace
 
 Settings::Settings(const char *filename)
-    : m_path(std::string(g_get_home_dir()) + "/.config/OBSBot-Control/" + filename), m_valid(load())
+    : m_path(std::string(g_get_home_dir()) + "/.config/OBSBot-Control/" + filename), m_valid(load(m_sections))
 {
 }
 
-bool Settings::load()
+bool Settings::load(Sections &output) const
 {
-    const int fd = open(m_path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    const int fd = open(m_path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0)
         return errno == ENOENT;
     struct stat info{};
@@ -107,14 +108,14 @@ bool Settings::load()
                 std::string label(first, end);
                 if (!validName(label))
                     return false;
-                m_sections[section].name = label;
+                output[section].name = label;
                 continue;
             }
             int number;
             const auto result = std::from_chars(first, end, number);
             if (result.ec != std::errc() || result.ptr != end)
                 return false;
-            m_sections[section].values[key] = number;
+            output[section].values[key] = number;
         }
     }
     yaml_document_t extra;
@@ -138,41 +139,63 @@ std::string Settings::name(const std::string &section) const
     return m_valid && it != m_sections.end() ? it->second.name : std::string{};
 }
 
-bool Settings::rename(const std::string &section, const std::string &name)
+bool Settings::rename(const std::string &section, const std::string &label)
 {
-    return validName(name) && write(section, {get(section), name});
+    return validName(label) && write(section, [&](Section &entry) { entry.name = label; });
 }
 
 bool Settings::update(const std::string &section, const Values &changes)
 {
-    auto merged = get(section);
-    for (const auto &[key, value] : changes)
-        merged[key] = value;
-    return put(section, merged);
+    return write(section, [&](Section &entry) {
+        for (const auto &[key, value] : changes)
+            entry.values[key] = value;
+    });
 }
 
 bool Settings::put(const std::string &section, const Values &values)
 {
-    return write(section, {values, name(section)});
+    return write(section, [&](Section &entry) { entry.values = values; });
 }
 
-bool Settings::write(const std::string &section, const Section &contents)
+bool Settings::write(const std::string &section, const std::function<void(Section &)> &change)
 {
     if (!m_valid || !identifier(section))
         return false;
-    auto next = m_sections;
-    if (contents.values.empty() && contents.name.empty())
+    g_autofree char *directory = g_path_get_dirname(m_path.c_str());
+    if (g_mkdir_with_parents(directory, 0700) != 0)
+        return false;
+
+    // Atomic replacement changes the YAML inode. Keep a stable sibling lock across reload and save.
+    struct Lock {
+        int fd;
+        ~Lock() { if (fd >= 0) close(fd); }
+    } lock{open((m_path + ".lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600)};
+    struct stat info{};
+    if (lock.fd < 0 || fstat(lock.fd, &info) != 0 || !S_ISREG(info.st_mode))
+        return false;
+    // A stalled writer must not block the GTK event loop indefinitely.
+    const auto deadline = g_get_monotonic_time() + 250 * G_TIME_SPAN_MILLISECOND;
+    while (flock(lock.fd, LOCK_EX | LOCK_NB) != 0) {
+        if ((errno != EINTR && errno != EWOULDBLOCK) || g_get_monotonic_time() >= deadline)
+            return false;
+        g_usleep(1000);
+    }
+
+    Sections next;
+    if (!load(next))
+        return false;
+    auto &entry = next[section];
+    change(entry);
+    if (entry.values.empty() && entry.name.empty())
         next.erase(section);
-    else
-        next[section] = contents;
 
     if (next.size() > maxMappingEntries)
         return false;
     std::string yaml = next.empty() ? "{}\n" : "";
-    for (const auto &[name, entries] : next) {
+    for (const auto &[id, entries] : next) {
         if (entries.values.size() + (entries.name.empty() ? 0u : 1u) > maxMappingEntries)
             return false;
-        yaml += name + ":\n";
+        yaml += id + ":\n";
         if (!entries.name.empty()) {
             // YAML single-quoted scalars escape an apostrophe by doubling it.
             yaml += "  name: '";
@@ -191,9 +214,7 @@ bool Settings::write(const std::string &section, const Section &contents)
         if (yaml.size() > maxFileBytes)
             return false;
     }
-    g_autofree char *directory = g_path_get_dirname(m_path.c_str());
-    if (g_mkdir_with_parents(directory, 0700) != 0 ||
-        !g_file_set_contents_full(m_path.c_str(), yaml.data(), static_cast<gssize>(yaml.size()),
+    if (!g_file_set_contents_full(m_path.c_str(), yaml.data(), static_cast<gssize>(yaml.size()),
                                   G_FILE_SET_CONTENTS_CONSISTENT, 0600, nullptr))
         return false;
     m_sections = std::move(next);

@@ -36,13 +36,12 @@ if [[ -L "$BUILD_DIR" ]]; then
     exit 1
 fi
 BIN_DIR="bin"
-PROJECT_NAME="obsbot"
 
 # Print colored message
 print_msg() {
     local color=$1
     shift
-    echo -e "${color}$@${NC}"
+    printf '%b\n' "${color}$*${NC}"
 }
 
 # Show usage information
@@ -165,9 +164,11 @@ offer_path_update() {
             print_msg "$GREEN" "✓ Created backup: $shell_config.backup.*"
 
             # Add PATH export
-            echo "" >> "$shell_config"
-            echo "# Added by OBSBOT Control install script" >> "$shell_config"
-            echo "export PATH=\"\$HOME/.local/bin:\$PATH\"" >> "$shell_config"
+            {
+                echo ""
+                echo "# Added by OBSBOT Control install script"
+                echo "export PATH=\"\$HOME/.local/bin:\$PATH\""
+            } >> "$shell_config"
 
             print_msg "$GREEN" "✓ Added to $shell_config"
             print_msg "$YELLOW" "\n⚠️  You need to restart your shell or run:"

@@ -16,7 +16,7 @@ public:
     CameraPreview &operator=(const CameraPreview &) = delete;
 
     struct Format {
-        unsigned width, height, fps;
+        unsigned width = 0, height = 0, fps = 0;
         unsigned denominator = 1;
         bool raw = false;
         unsigned rate() const { return (fps + denominator - 1) / denominator; }

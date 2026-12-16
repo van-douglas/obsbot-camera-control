@@ -31,7 +31,7 @@ ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 print_msg() {
     local color=$1
     shift
-    echo -e "${color}$@${NC}"
+    printf '%b\n' "${color}$*${NC}"
 }
 
 # Show usage information

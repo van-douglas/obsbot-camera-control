@@ -25,10 +25,10 @@ public:
     V4l2Backend();
     ~V4l2Backend();
 
-    bool open(const std::string &devicePath);
+    bool open(const std::string &path);
     void close();
     bool isOpen() const { return m_configured; }
-    std::string devicePath() const { return m_devicePath; }
+    const std::string &devicePath() const { return m_devicePath; }
 
     static std::string findObsbotDevice(const std::string &meetSe2Port = {});
     static std::string findMeetSe2Device(const std::string &requestedPath = {});

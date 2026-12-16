@@ -47,10 +47,9 @@ void status(const CameraProfile &profile)
 
 const CameraFeature *findField(const CameraProfile &profile, const std::string &key)
 {
-    for (const auto &field : profile.features)
-        if (field.key == key)
-            return &field;
-    return nullptr;
+    const auto it = std::find_if(profile.features.begin(), profile.features.end(),
+                                 [&](const auto &field) { return field.key == key; });
+    return it == profile.features.end() ? nullptr : &*it;
 }
 
 bool setValue(const CameraProfile &profile, const std::string &key, int value)
@@ -72,7 +71,7 @@ bool adjust(const CameraProfile &profile, const std::string &key, int direction)
     return setValue(profile, key, static_cast<int>(std::clamp<int64_t>(next, field->min, field->max)));
 }
 
-bool command(CameraProfile &profile, const std::string &input)
+bool command(const CameraProfile &profile, const std::string &input)
 {
     if (input == "0" || input == "status") {
         status(profile);

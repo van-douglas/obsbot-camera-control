@@ -8,7 +8,7 @@
 namespace {
 
 struct Transfer {
-    GtkWindow *parent;
+    GtkWindow *parent = nullptr;
     Upload send;
     std::function<void(bool)> finished;
     GFile *file = nullptr;

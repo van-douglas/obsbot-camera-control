@@ -67,13 +67,20 @@ The review excluded live streaming, camera writes, proprietary firmware, third-p
 
 The four additional sheets in the [Excel register](SECURITY-AUDIT.xlsx) contain 24 test summaries, 37 diagnostics, six advisory matches and 144 linked packages. The original GCC and Clang checks still produced zero project warnings across all 13 translation units. The additional tools cover different issues.
 
-### Open work
+### Local remediation and verification
 
-1. **Prevent lost settings updates.** Two instances of [Settings](../src/common/Settings.cpp#L141) loaded the same empty file. The first saved section alpha and the second saved beta. Both calls succeeded, but only beta remained. The whole-file replacement preserves parseability while allowing a stale in-memory copy to erase unrelated changes. This matters for independent writers, including external editors. The test used two writer objects. The normal CLI reads settings. Lock the read, merge and save operation or reject stale writes, then test independent updates to different sections.
-2. **Pin the Arch build container.** Zizmor auditor mode rated the [floating container tag](../.github/workflows/build.yml#L59) high. Its default mode suppressed this finding. Pin a reviewed digest and plan updates. Actionlint passed.
-3. **Register regression tests.** CTest reported zero tests. Both CI jobs accept an empty suite. Register the hardware-independent cases separately from release targets and fail CI if the suite disappears.
-4. **Review release hardening.** Checksec and readelf reported partial RELRO on both executables and the OBS module. No fortified calls were detected. Evaluate immediate binding and compiler fortification in release and package builds. The executables were PIE, all three artifacts had stack canaries and non-executable stacks, and none had RPATH or RUNPATH.
-5. **Triage tool diagnostics.** Cppcheck reported six missing default initializers, nine style suggestions and two performance suggestions. The scan modeled GTK version checks as true and the OBS module declaration as empty. No uninitialized read was demonstrated. ShellCheck reported two errors in message formatting, 16 warnings and one note. Review makepkg-provided metadata separately. The staged install, desktop validation, uninstall, configuration preservation and cleanup tests passed.
+The workbook preserves the original evidence. The disposition column records 26 cleared diagnostics and 11 makepkg metadata warnings verified in context.
+
+| Area | Change and retest |
+|---|---|
+| Settings integrity | The original two-writer test lost section alpha. [Settings::write](../src/common/Settings.cpp#L160) now locks a stable sibling file, reloads the current YAML, applies the requested edit and saves atomically. Both sections survived. Two processes also saved 40 keys in one section. |
+| CI | The [Arch container](../.github/workflows/build.yml#L59) uses a verified SHA-256 manifest digest. Refresh it when updating the build environment. Actionlint and offline Zizmor auditor mode passed locally. Hosted jobs remain untested. |
+| Regression coverage | The [settings test](../tests/SettingsTest.cpp) passed ten consecutive Release runs and a separate ASan, UBSan and leak check. Both jobs now reject an empty suite. Default and packaged builds exclude the test. See [build instructions](BUILD.md#regression-tests). |
+| Release hardening | Checksec and readelf confirmed full RELRO, stack canaries, non-executable stacks and no RPATH or RUNPATH for GTK, CLI and the OBS module. Both executables are PIE. Optimized GNU and Clang builds request level 3 fortification. Checksec recognized fortified calls only in GTK. Compiler flags alone cannot establish per-call coverage. |
+| C++ | All 17 Cppcheck diagnostics cleared. The rescan modeled both GTK version branches and an empty OBS module declaration. GCC and Clang-Tidy reported no project warnings across 13 application translation units and the test. |
+| Shell and packaging | Fixed eight diagnostics involving script output, an unused variable, directory checks and packaging. Standalone ShellCheck still reports 11 SC2034 warnings for metadata read by makepkg. Verified the values against `makepkg --printsrcinfo` and checked ShellCheck with a sourcing script that reads the fields. No rules were disabled. Staged packaging, install, uninstall, settings preservation and cleanup passed. |
+
+The private `.lock` files remain beside the YAML files. Saves fail if another writer holds the lock for 250 ms or the latest file cannot be validated. The lock coordinates cooperating processes. External editors that ignore the lock can still race a save. A later edit of the same key wins. The loader rejects symlinked YAML files.
 
 ### Dependency and secret scans
 

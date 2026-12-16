@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QMutexLocker>
 #include <QtEndian>
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -114,11 +115,8 @@ QString MeetSe2Preview::Mode::id() const
 
 const MeetSe2Preview::Mode *MeetSe2Preview::findMode(const QString &id)
 {
-    for (const auto &mode : modes) {
-        if (mode.id() == id)
-            return &mode;
-    }
-    return nullptr;
+    const auto it = std::find_if(modes.begin(), modes.end(), [&](const Mode &mode) { return mode.id() == id; });
+    return it == modes.end() ? nullptr : &*it;
 }
 
 MeetSe2Preview::MeetSe2Preview(QString videoDevicePath, QString usbAddress, Mode mode,

@@ -31,7 +31,7 @@ jobs:
             pkg-config libgtk-4-dev libadwaita-1-dev libyaml-dev libgstreamer-plugins-base1.0-dev
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -51,12 +51,12 @@ jobs:
           done
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=ignore
+        run: ctest --test-dir build --output-on-failure --no-tests=error
 
   arch:
     name: Arch Linux
     runs-on: ubuntu-24.04
-    container: archlinux:base-devel
+    container: archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a
     timeout-minutes: 20
     steps:
       - name: Install build dependencies
@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -87,4 +87,4 @@ jobs:
           done
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=ignore
+        run: ctest --test-dir build --output-on-failure --no-tests=error

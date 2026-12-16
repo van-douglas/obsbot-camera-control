@@ -69,7 +69,7 @@ uint16_t crc16Usb(const unsigned char *data, size_t size)
 }
 
 struct MeetSe2FrameArgument {
-    uint32_t value;
+    uint32_t value = 0;
     uint8_t length = 4;
     uint8_t flags = 0x25;
 };
@@ -210,14 +210,15 @@ V4l2Backend::~V4l2Backend()
     close();
 }
 
-bool V4l2Backend::open(const std::string &devicePath)
+bool V4l2Backend::open(const std::string &path)
 {
-    close();
-    int fd = ::open(devicePath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0)
+    const int fd = ::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        close();
         return false;
+    }
     ::close(fd);
-    m_devicePath = devicePath;
+    m_devicePath = path;
     m_configured = true;
     return true;
 }

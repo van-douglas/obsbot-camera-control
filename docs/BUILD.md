@@ -32,6 +32,16 @@ cmake --build build-release --parallel
 cmake --install build-release --prefix "$PWD/build-release/stage"
 ```
 
+## Regression tests
+
+The settings test runs in a temporary home directory without a webcam. It is disabled by default and excluded from installation.
+
+```bash
+cmake -S . -B build-test -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-test --target settings-test
+(cd build-test && ctest --output-on-failure)
+```
+
 ## CLI only
 
 ```bash
